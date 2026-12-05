@@ -56,6 +56,10 @@ The plan:
 | synthetic sequences `synth/` (with `index.json`) | `cvpj/textfix/work/lai/synth/` | 1.4 GB | copy from your PC `textfix/work/lai/synth` |
 | RAFT-large weights | `~/.cache/torch/hub/checkpoints/raft_large_C_T_SKHT_V2-ff5fadd5.pth` | 20 MB | downloaded automatically on first use; copy it there if the server is offline |
 
+**More training videos (recommended).** The 6 videos give only 1,107 usable frames, 58% of them from one video. Put extra street videos (`.mp4` / `.mov`; iPhone recordings of streets with signs are ideal, and portrait is fine) in a folder, e.g. `cvpj/video/extra/`. Then add `--extra-videos ../video/extra --styles-per-video 6` to the `s7a_lai_data.py` commands below:
+- Every frame of an extra video is used for training, up to `--max-extra-frames` (600).
+- Disk: about 1.8 MB per frame at 360p with 3 styles, or about 3 MB with 6 styles; roughly 4× that at 720p.
+
 **Not needed:** `work/lai/real` (11 GB). That is native-resolution data, used only to train a 1080p model. The 360p / 720p real data is generated on the server from the videos in step 2, in a few minutes.
 
 ### 2. Commands

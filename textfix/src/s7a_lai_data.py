@@ -7,6 +7,8 @@ synth: COCO val2017 images moved by a smooth random similarity transform (7 fram
        with one random style; the flow between any two frames is known exactly from the stored matrices.
        -> work/lai/synth/%04d/{orig,styl}_%d.png, work/lai/synth/index.json
 
+--extra-videos DIR adds more street videos (all their frames are training frames, none is evaluated);
+--styles-per-video 6 stylises every video with all styles (default 3 = the report setting).
 --height H (e.g. 360 or 720): real frames are first resized to H lines and THEN stylised by AesFA at that size,
 exactly as the phone will run it (brush-stroke size relative to the scene depends on the input resolution).
 Output goes to work/lai_<H>p/real; the synthetic set (384x384, resolution-independent) is reused from work/lai/synth.
@@ -40,23 +42,33 @@ def styliser(dev='cuda'):
     return run
 
 
-def real(sty, rng, height=0, out=None):
+def real(sty, rng, height=0, out=None, extra=None, n_styles=3, max_extra=600):
     clips = jload(os.path.join(WORK, 'clips.json'))
     index = {}
-    for v in videos():
-        c = clips[v]
-        keep = [i for i in range(c['n_frames_video']) if not (c['start'] - MARGIN <= i < c['end'] + MARGIN)]
-        sts = sorted(rng.sample(styles(), 3))
+    srcs = [(v, os.path.join(VIDEO_DIR, v + '.mp4')) for v in videos()]
+    if extra:   # more training videos: every frame may be used (they are not in the evaluation set)
+        srcs += [('extra_' + os.path.splitext(os.path.basename(f))[0], f) for f in sorted(glob.glob(os.path.join(extra, '*.*')))
+                 if f.lower().endswith(('.mp4', '.mov', '.m4v', '.avi', '.mkv'))]
+    for v, path in srcs:
+        if v in clips:
+            c = clips[v]
+            keep = set(i for i in range(c['n_frames_video']) if not (c['start'] - MARGIN <= i < c['end'] + MARGIN))
+        else:
+            keep = set(range(max_extra))     # first max_extra frames of an extra video
+        sts = sorted(rng.sample(styles(), min(n_styles, len(styles()))))
         d = os.path.join(out or os.path.join(LAI, 'real'), v)
-        cap = cv2.VideoCapture(os.path.join(VIDEO_DIR, v + '.mp4'))
+        cap = cv2.VideoCapture(path)
         i = 0; kept = []
         while True:
             ok, im = cap.read()
             if not ok:
                 break
+            if i > max(keep):
+                break
             if i in keep:
-                if height and im.shape[0] != height:
-                    im = cv2.resize(im, (int(round(im.shape[1] * height / im.shape[0] / 2)) * 2, height), interpolation=cv2.INTER_AREA)
+                if height and min(im.shape[:2]) != height:     # short side -> height (portrait phone videos too)
+                    f = height / min(im.shape[:2])
+                    im = cv2.resize(im, (int(round(im.shape[1] * f / 2)) * 2, int(round(im.shape[0] * f / 2)) * 2), interpolation=cv2.INTER_AREA)
                 po = os.path.join(d, 'orig', '%04d.png' % i)
                 if not os.path.exists(po):
                     imwrite(po, im, level=3)
@@ -120,12 +132,15 @@ def synth(sty, rng):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--height', type=int, default=0, help='0 = native resolution')
+    ap.add_argument('--extra-videos', default=None, help='folder with more street videos for training (any length)')
+    ap.add_argument('--styles-per-video', type=int, default=3, help='3 = report setting; 6 = every style')
+    ap.add_argument('--max-extra-frames', type=int, default=600, help='frames used from each extra video')
     a = ap.parse_args()
     seed_all()
     rng = random.Random(0)
     sty = styliser()
     if a.height:
-        real(sty, rng, a.height, os.path.join(WORK, 'lai_%dp' % a.height, 'real'))   # same styles per video (seed 0)
+        real(sty, rng, a.height, os.path.join(WORK, 'lai_%dp' % a.height, 'real'), a.extra_videos, a.styles_per_video, a.max_extra_frames)
     else:
         real(sty, rng)
         synth(sty, rng)
