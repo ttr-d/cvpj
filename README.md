@@ -58,6 +58,9 @@ The plan:
 
 **More training videos (recommended).** The 6 videos give only 1,107 usable frames, 58% of them from one video. Put extra street videos (`.mp4` / `.mov`; iPhone recordings of streets with signs are ideal, and portrait is fine) in a folder, e.g. `cvpj/video/extra/`. Then add `--extra-videos ../video/extra --styles-per-video 6` to the `s7a_lai_data.py` commands below:
 - Every frame of an extra video is used for training, up to `--max-extra-frames` (600).
+- `--extra-videos` accepts several folders and searches them recursively.
+- Files named like an evaluation video (`work/clips.json`) are skipped. You can therefore point it at a full **DSText V2** copy (the 6 evaluation videos come from its `Street_View_Outdoor`), e.g. `--extra-videos ../DSTextV2/Street_View_Outdoor ../DSTextV2/Street_View_Indoor ../DSTextV2/Driving`.
+- DSText is for research use: keep it on the server, not in this repository.
 - Disk: about 1.8 MB per frame at 360p with 3 styles, or about 3 MB with 6 styles; roughly 4× that at 720p.
 
 **Not needed:** `work/lai/real` (11 GB). That is native-resolution data, used only to train a 1080p model. The 360p / 720p real data is generated on the server from the videos in step 2, in a few minutes.

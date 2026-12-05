@@ -46,9 +46,17 @@ def real(sty, rng, height=0, out=None, extra=None, n_styles=3, max_extra=600):
     clips = jload(os.path.join(WORK, 'clips.json'))
     index = {}
     srcs = [(v, os.path.join(VIDEO_DIR, v + '.mp4')) for v in videos()]
-    if extra:   # more training videos: every frame may be used (they are not in the evaluation set)
-        srcs += [('extra_' + os.path.splitext(os.path.basename(f))[0], f) for f in sorted(glob.glob(os.path.join(extra, '*.*')))
-                 if f.lower().endswith(('.mp4', '.mov', '.m4v', '.avi', '.mkv'))]
+    for folder in ([extra] if isinstance(extra, str) else (extra or [])):
+        # more training videos (searched recursively): every frame may be used. A file with the same name as an
+        # evaluation video (e.g. the full DSText release contains Video_119_1_9.mp4) is skipped: no test leakage.
+        test = set(clips)
+        for f in sorted(glob.glob(os.path.join(folder, '**', '*.*'), recursive=True)):
+            name = os.path.splitext(os.path.basename(f))[0]
+            if not f.lower().endswith(('.mp4', '.mov', '.m4v', '.avi', '.mkv')):
+                continue
+            if name in test:
+                print('skip (evaluation video):', f); continue
+            srcs.append(('extra_' + name, f))
     for v, path in srcs:
         if v in clips:
             c = clips[v]
@@ -132,7 +140,7 @@ def synth(sty, rng):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--height', type=int, default=0, help='0 = native resolution')
-    ap.add_argument('--extra-videos', default=None, help='folder with more street videos for training (any length)')
+    ap.add_argument('--extra-videos', nargs='*', default=None, help='folders with more training videos (searched recursively)')
     ap.add_argument('--styles-per-video', type=int, default=3, help='3 = report setting; 6 = every style')
     ap.add_argument('--max-extra-frames', type=int, default=600, help='frames used from each extra video')
     a = ap.parse_args()
