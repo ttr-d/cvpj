@@ -1,0 +1,7 @@
+# not distributed: get them from their sources (see README)
+video/
+datasets/
+AesFA/vgg_normalised.pth
+AesFA/data/
+__pycache__/
+*.pyc

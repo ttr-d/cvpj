@@ -1,0 +1,13 @@
+# Python 3.13. Versions are the ones the results were produced with.
+# Install PyTorch first, matching your CUDA version (see https://pytorch.org/get-started/locally/), e.g.
+#   pip install torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130
+torch==2.14.0
+torchvision==0.29.0
+numpy==2.5.4
+opencv-python-headless==5.0.0.93
+pandas==3.1.2
+pillow==13.0.0
+rapidocr==3.10.0
+onnxruntime==1.32.0
+imageio-ffmpeg==0.8.2
+# only for Core ML export (macOS / Linux):  pip install coremltools

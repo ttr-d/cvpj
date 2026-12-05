@@ -1,0 +1,14 @@
+# large, regenerable caches (frames, flows, Lai training data: 30+ GB)
+work/*
+!work/best_params.json
+!work/clips.json
+logs/
+__pycache__/
+*.pyc
+# result videos contain the source footage: share only if you own it
+results/videos*/
+# exported TorchScript / Core ML models: attach to a GitHub Release instead of committing
+release/models/*.pt
+release/models/*.mlpackage/
+# keep the small trained Lai weights
+!release/models/transformnet.pth

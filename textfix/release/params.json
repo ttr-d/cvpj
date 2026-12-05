@@ -1,0 +1,131 @@
+{
+ "input": {
+  "height": 720,
+  "width": 1280,
+  "color": "RGB, float in [0,1], NCHW"
+ },
+ "aesfa": {
+  "normalisation_inside_model": true,
+  "mean": [
+   0.48500001430511475,
+   0.4560000002384186,
+   0.4059999883174896
+  ],
+  "std": [
+   0.2290000021457672,
+   0.2240000069141388,
+   0.22499999403953552
+  ],
+  "style_image_size": 256,
+  "styles": [
+   "composition_vii",
+   "grande_jatte",
+   "great_wave",
+   "starry_night",
+   "the_scream",
+   "water_lilies"
+  ]
+ },
+ "m2g_text_repair": {
+  "what": "only L (CIE Lab, 0..100) inside the feathered stroke mask of each text box: L_new = Gauss(L_styl, sig) + k * (L_orig - Gauss(L_orig, sig)), sig = max(0.8, sig_rel * text_height); k is negated when the stylised text polarity is reversed (contrast*sign < -3); L_out = (1 - w) * L_styl + w * L_new, w = feather(mask, dil, fea) * gate_alpha",
+  "per_style": {
+   "composition_vii": {
+    "k": 2.0,
+    "sig_rel": 0.15,
+    "dil": 1,
+    "fea": 1.0
+   },
+   "grande_jatte": {
+    "k": 1.0,
+    "sig_rel": 0.15,
+    "dil": 1,
+    "fea": 1.0
+   },
+   "great_wave": {
+    "k": 1.5,
+    "sig_rel": 0.15,
+    "dil": 1,
+    "fea": 1.0
+   },
+   "starry_night": {
+    "k": 1.0,
+    "sig_rel": 0.15,
+    "dil": 1,
+    "fea": 1.0
+   },
+   "the_scream": {
+    "k": 0.5,
+    "sig_rel": 0.15,
+    "dil": 2,
+    "fea": 1.0
+   },
+   "water_lilies": {
+    "k": 0.5,
+    "sig_rel": 0.15,
+    "dil": 2,
+    "fea": 1.0
+   }
+  },
+  "generic": {
+   "k": 1.0,
+   "sig_rel": 0.15,
+   "dil": 1,
+   "fea": 1.0
+  },
+  "gate_per_style": {
+   "composition_vii": {
+    "enter": 0.9,
+    "exit": 1.0,
+    "floor": 0.4,
+    "beta": 0.6
+   },
+   "grande_jatte": {
+    "enter": 0.9,
+    "exit": 1.0,
+    "floor": 0.4,
+    "beta": 0.6
+   },
+   "great_wave": {
+    "enter": 0.9,
+    "exit": 1.0,
+    "floor": 0.4,
+    "beta": 0.6
+   },
+   "starry_night": {
+    "enter": 0.9,
+    "exit": 1.0,
+    "floor": 0.4,
+    "beta": 0.6
+   },
+   "the_scream": {
+    "enter": 0.9,
+    "exit": 1.0,
+    "floor": 0.4,
+    "beta": 0.6
+   },
+   "water_lilies": {
+    "enter": 0.9,
+    "exit": 1.0,
+    "floor": 0.4,
+    "beta": 0.6
+   }
+  },
+  "gate_what": "r = 1 - NED(OCR(stylised crop), OCR(original crop)); ON if r < enter, OFF if r > exit; target = floor + (1-floor) * clip((exit - r)/exit, 0, 1) when ON else 0; alpha = beta * alpha_prev + (1 - beta) * target",
+  "stroke_mask": {
+   "eta_min": 0.45,
+   "band_width_rel": 0.12,
+   "what": "Otsu on original L inside the text quad, polarity from the border band; adaptive threshold when Otsu separation < eta_min (see src/strokes.py)"
+  }
+ },
+ "lai": {
+  "checkpoint": "models/transformnet.pth",
+  "trained_from": "work/lai/transformnet.pth",
+  "nf": 32,
+  "resblocks": 5,
+  "state_channels": 128,
+  "state_scale": 0.25,
+  "order": "AesFA -> M2g -> Lai (the text repair must run before Lai)",
+  "first_frame": "output = input, state = zeros",
+  "reset_on_scene_cut": true
+ }
+}

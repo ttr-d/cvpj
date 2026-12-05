@@ -1,0 +1,56 @@
+{
+ "Video_119_1_9": {
+  "start": 10,
+  "end": 100,
+  "score": 62,
+  "fps": 25.0,
+  "w": 1280,
+  "h": 720,
+  "n_frames_video": 749
+ },
+ "Video_129_2_9": {
+  "start": 0,
+  "end": 90,
+  "score": 305,
+  "fps": 15.0,
+  "w": 1920,
+  "h": 1080,
+  "n_frames_video": 149
+ },
+ "Video_130_3_0": {
+  "start": 5,
+  "end": 95,
+  "score": 806,
+  "fps": 15.0,
+  "w": 1920,
+  "h": 1080,
+  "n_frames_video": 149
+ },
+ "Video_139_3_9": {
+  "start": 0,
+  "end": 90,
+  "score": 278,
+  "fps": 15.0,
+  "w": 1920,
+  "h": 1080,
+  "n_frames_video": 179
+ },
+ "Video_142_4_2": {
+  "start": 0,
+  "end": 90,
+  "score": 558,
+  "fps": 15.0,
+  "w": 1920,
+  "h": 1080,
+  "n_frames_video": 266
+ },
+ "Video_146_4_6": {
+  "start": 140,
+  "end": 230,
+  "score": 220,
+  "fps": 15.0,
+  "w": 1920,
+  "h": 1080,
+  "n_frames_video": 233
+ }
+}
