@@ -23,7 +23,7 @@ Make a **new repository** for this. The existing `cs180` repo is a course-websit
 | `release/styles/style_codes.npz` | 58 KB | the baked AesFA style codes (section 3) |
 | `release/models/transformnet.pth` | 12 MB | trained Lai temporal network (weights only) |
 | AesFA code + `AesFA/ckpt/main.pth` | 38 MB | stylisation network. MIT licence (Sooyoung Kim, 2023): keep its `LICENSE` file, or link the authors' download instead of copying it |
-| `release/models/*.pt` *(optional)* | 10–12 MB each | TorchScript models at 720×1280, ready for Core ML conversion. Better as GitHub *Release* assets than in git |
+| `release/models/*.pt` *(optional)* | 10–12 MB each | TorchScript models (`aesfa_<style>_<H>x<W>.pt`, `lai_step_<H>x<W>.pt`), ready for Core ML conversion. Better as GitHub *Release* assets than in git |
 | `.gitignore` | – | keeps the large folders below out |
 
 **Do not upload:**
@@ -122,35 +122,19 @@ python src/s8_export_mobile.py --size 720 1280 --coreml   # adds release/models/
 
 Real-time on a phone therefore needs 540p–720p for AesFA and Lai. Measure on the device before committing to a resolution.
 
-## 5. Retraining the Lai network on a bigger GPU
+## 5. Choosing the temporal step: Lai or T2
 
-The current model was trained on an 8 GB GPU with bf16, 7-frame sequences, 192-pixel crops and 20k iterations. Its colours fade a little: about 14% less saturation, and the image differs from AesFA by 11.5 on average outside text boxes. The training script now has options for a more exact run.
+Keep both in the app and compare them on the device. `params.json` → `temporal_alternatives`.
 
-```bash
-# training data already exists in work/lai (else: python src/s7a_lai_data.py, ~2 h)
-python src/s7b_lai_train.py --out work/lai/transformnet_v2.pth --precision fp32 \
-    --seq 11 --crop 256 --bs 8 --iters 60000 --vgg-w 30 --lowfreq-w 10 --flow raft_large --workers 8
-```
+- **Lai** (`lai_step_<H>x<W>.pt`): no optical flow needed. Export it at a lower resolution than AesFA, e.g. `--size 720 1280 --lai-size 360 640`. Each frame:
+  1. Shrink `P_t` and `I_t` to the Lai size.
+  2. Run Lai.
+  3. Upsample only the correction `o_low − p_low` and add it to the full-resolution `P_t`.
+  4. Keep `o_low` for the next frame.
 
-| option | report run | suggested | effect |
-|---|---|---|---|
-| `--precision` | bf16 | fp32 (or fp16) | fp32 is the most exact and needs about 1.7× the memory of bf16 |
-| `--seq` | 7 | 11 (paper) | longer sequences train the long-term temporal loss better |
-| `--crop` / `--bs` | 192 / 4 | 256 / 8 | more context per sample |
-| `--iters` | 20 000 | 60 000–100 000 | the paper uses about 100k |
-| `--vgg-w` | 10 | 30 | stronger perceptual term, keeps the style |
-| `--lowfreq-w` | 0 | 10 | L1 between 8×-pooled output and input. It targets the colour fading directly |
-| `--flow` | raft_small | raft_large | more exact occlusion masks in the loss (weights already cached) |
+  Text sharpness comes from the full-resolution `P_t`. Lai can only change things coarser than its own pixel grid.
+- **T2:** `O_t = a·warp(O_{t−1}) + (1−a)·P_t`, using optical flow between the original frames. On iPhone, Vision's `VNGenerateOpticalFlowRequest` provides it. Cheap, but it leaves ghosting on moving people.
 
-- Memory, measured with batch 2, 256 crop, 11 frames: fp32 3.1 GB, bf16/fp16 1.9 GB. Batch 8 in fp32 therefore needs roughly 12 GB, so use a GPU with 16 GB or more.
-- Use `--resume` to continue after an interruption. A checkpoint is written every `--save-every` iterations.
-- The run's configuration is stored inside the checkpoint.
+## 6. Retraining
 
-**Evaluate the new model** against the current one, without overwriting anything:
-
-```powershell
-$env:LAI_CKPT = "work/lai/transformnet_v2.pth"
-python src/s4_eval.py --variants T0_M0 T0_M2g T2_M2g L_M0 L_M2g --tag _lai_v2 --procs 1
-```
-
-Then export it with `python src/s8_export_mobile.py --lai-ckpt work/lai/transformnet_v2.pth`.
+See the main `README.md`, section "Retrain the Lai temporal network (GPU server)": which files to copy, the commands for 360p and 720p, and the measured GPU memory.

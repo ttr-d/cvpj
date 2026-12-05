@@ -6,7 +6,14 @@ real : frames of the 6 source videos OUTSIDE the evaluation clips (clip window +
 synth: COCO val2017 images moved by a smooth random similarity transform (7 frames, 384x384), stylised by AesFA
        with one random style; the flow between any two frames is known exactly from the stored matrices.
        -> work/lai/synth/%04d/{orig,styl}_%d.png, work/lai/synth/index.json
+
+--height H (e.g. 360 or 720): real frames are first resized to H lines and THEN stylised by AesFA at that size,
+exactly as the phone will run it (brush-stroke size relative to the scene depends on the input resolution).
+Output goes to work/lai_<H>p/real; the synthetic set (384x384, resolution-independent) is reused from work/lai/synth.
+    python src/s7a_lai_data.py                 # native resolution (what the report used) + synthetic
+    python src/s7a_lai_data.py --height 360    # work/lai_360p/real
 """
+import argparse
 import os, sys, glob, random
 import numpy as np, cv2, torch
 sys.path.insert(0, os.path.dirname(__file__))
@@ -33,14 +40,14 @@ def styliser(dev='cuda'):
     return run
 
 
-def real(sty, rng):
+def real(sty, rng, height=0, out=None):
     clips = jload(os.path.join(WORK, 'clips.json'))
     index = {}
     for v in videos():
         c = clips[v]
         keep = [i for i in range(c['n_frames_video']) if not (c['start'] - MARGIN <= i < c['end'] + MARGIN)]
         sts = sorted(rng.sample(styles(), 3))
-        d = os.path.join(LAI, 'real', v)
+        d = os.path.join(out or os.path.join(LAI, 'real'), v)
         cap = cv2.VideoCapture(os.path.join(VIDEO_DIR, v + '.mp4'))
         i = 0; kept = []
         while True:
@@ -48,6 +55,8 @@ def real(sty, rng):
             if not ok:
                 break
             if i in keep:
+                if height and im.shape[0] != height:
+                    im = cv2.resize(im, (int(round(im.shape[1] * height / im.shape[0] / 2)) * 2, height), interpolation=cv2.INTER_AREA)
                 po = os.path.join(d, 'orig', '%04d.png' % i)
                 if not os.path.exists(po):
                     imwrite(po, im, level=3)
@@ -68,7 +77,7 @@ def real(sty, rng):
             runs.append(cur)
         index[v] = {'styles': sts, 'runs': [[r[0], r[-1] + 1] for r in runs if len(r) >= SEQ]}
         print('real', v, len(kept), 'frames', index[v], flush=True)
-    jsave(index, os.path.join(LAI, 'real', 'index.json'))
+    jsave(index, os.path.join(out or os.path.join(LAI, 'real'), 'index.json'))
 
 
 def sim(cx, cy, ang, sc, tx, ty):
@@ -110,8 +119,13 @@ def synth(sty, rng):
 
 
 if __name__ == '__main__':
+    ap = argparse.ArgumentParser(); ap.add_argument('--height', type=int, default=0, help='0 = native resolution')
+    a = ap.parse_args()
     seed_all()
     rng = random.Random(0)
     sty = styliser()
-    real(sty, rng)
-    synth(sty, rng)
+    if a.height:
+        real(sty, rng, a.height, os.path.join(WORK, 'lai_%dp' % a.height, 'real'))   # same styles per video (seed 0)
+    else:
+        real(sty, rng)
+        synth(sty, rng)

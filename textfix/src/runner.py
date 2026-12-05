@@ -2,7 +2,8 @@
 
 Variant names:  <T>_<M>[g][s]
   T  in T0 (AesFA), T1 (EMA instance-norm stats), T2 (T0 + output motion-compensated EMA), T12 (T1 + T2),
-     L (T0 + blind temporal-consistency network of Lai et al. 2018, applied after the repair; src/lai.py)
+     L (T0 + blind temporal-consistency network of Lai et al. 2018, applied after the repair; src/lai.py),
+     Lh / Lq: the same network run at 1/2 / 1/4 resolution, its correction upsampled onto the full-res frame
   M  in M0 (no repair), M2, M3, M4;  g = readability-gated;  s = per-style tuned parameters (else generic)
 """
 import os, sys, time
@@ -16,6 +17,9 @@ cv2.setNumThreads(4)
 
 VARIANTS = (['T0_M0', 'T0_M2', 'T0_M2g', 'T0_M3', 'T0_M3g', 'T0_M4', 'T0_M4g', 'T0_M2gs', 'T0_M3gs', 'T0_M4gs']
             + ['%s_%s' % (T, M) for T in ('T1', 'T2', 'T12') for M in ('M0', 'M2g', 'M3g', 'M4g')])
+
+
+LAI_SCALE = {'L': 1.0, 'Lh': 0.5, 'Lq': 0.25}
 
 
 def parse(v):
@@ -50,9 +54,9 @@ class Runner:
                 self.gates[v] = methods.Gate(gate_for(self.best, M, style, s))
             if Tm in ('T2', 'T12'):
                 self.t2[v] = methods.T2()
-            if Tm == 'L':
+            if Tm in LAI_SCALE:
                 from lai import LaiFilter
-                self.lai = getattr(self, 'lai', {}); self.lai[v] = LaiFilter()
+                self.lai = getattr(self, 'lai', {}); self.lai[v] = LaiFilter(scale=LAI_SCALE[Tm])
 
     def insts(self, t, masks):
         out = []
@@ -99,7 +103,7 @@ class Runner:
                     if bwarp is not None:
                         self.t2[v].set_warped_prev(bwarp)
                     out = self.t2[v](out, a_map)
-                if Tm == 'L':
+                if Tm in LAI_SCALE:
                     out = self.lai[v](orig, out)
                 ms[v] = 1e3 * (time.perf_counter() - t0)
                 outs[v] = out

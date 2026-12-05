@@ -37,37 +37,76 @@ cd textfix
 python src/s8_export_mobile.py --size 720 1280 --lai-ckpt release/models/transformnet.pth   # TorchScript models + params.json
 ```
 
-## Retrain the Lai temporal network
+## Retrain the Lai temporal network (GPU server)
 
-**1. Training data.** This is about 12.4 GB, in `textfix/work/lai/`. Choose one:
-- Copy the folder `textfix/work/lai/` (`real/`, `synth/`) from the machine that already has it. That is all the training step reads.
-- Or regenerate it, which takes about 2 h on an 8 GB GPU:
-  - Put the street videos in `video/Street_View_Outdoor/`, and COCO val2017 in `datasets/coco_val2017/val2017/`.
-  - Run `python src/s7a_lai_data.py`.
-  - It uses only frames outside the evaluation clips listed in `work/clips.json`.
+The network should be trained at the resolution the phone will use. AesFA's brush strokes are a fixed size in pixels, so a frame stylised at 360p looks different from a 1080p result scaled down.
 
-**2. Train.** Pick the line that fits your GPU:
+The plan:
+- fine-tune the current model (`release/models/transformnet.pth`) on data made at that resolution;
+- reuse the synthetic COCO sequences, whose resolution doesn't matter.
+
+### 1. Files to put on the server
+
+| What | Where in the clone | Size | Source |
+|---|---|---|---|
+| this repository | `cvpj/` | 54 MB | `git clone https://github.com/ttr-d/cvpj.git` |
+| AesFA weights `main.pth`, Lai weights `transformnet.pth` | already in the repo | – | – |
+| `vgg_normalised.pth` | `cvpj/AesFA/vgg_normalised.pth` | 80 MB | [AdaIN release](https://github.com/naoto0804/pytorch-AdaIN/releases/tag/v0.0.0), or copy from your PC |
+| street videos `*.mp4` | `cvpj/video/Street_View_Outdoor/` | 57 MB | copy from your PC (not on GitHub) |
+| synthetic sequences `synth/` (with `index.json`) | `cvpj/textfix/work/lai/synth/` | 1.4 GB | copy from your PC `textfix/work/lai/synth` |
+| RAFT-large weights | `~/.cache/torch/hub/checkpoints/raft_large_C_T_SKHT_V2-ff5fadd5.pth` | 20 MB | downloaded automatically on first use; copy it there if the server is offline |
+
+**Not needed:** `work/lai/real` (11 GB). That is native-resolution data, used only to train a 1080p model. The 360p / 720p real data is generated on the server from the videos in step 2, in a few minutes.
+
+### 2. Commands
 
 ```bash
+git clone https://github.com/ttr-d/cvpj.git && cd cvpj
+# copy the files from the table above, set up the environment (see Setup), then:
 cd textfix
-# same settings as the report (8 GB GPU, bf16, ~2 h on an RTX 5060)
-python src/s7b_lai_train.py --out work/lai/transformnet_v1.pth
-# more exact run for a 16-24 GB GPU (fp32, paper-length sequences, stronger style/colour terms)
-python src/s7b_lai_train.py --out work/lai/transformnet_v2.pth --precision fp32 --seq 11 --crop 256 --bs 8 \
-    --iters 60000 --vgg-w 30 --lowfreq-w 10 --flow raft_large --workers 8
+
+# --- 360p model ---
+python src/s7a_lai_data.py --height 360                       # -> work/lai_360p/real
+python src/s7b_lai_train.py --out work/lai/transformnet_360p.pth --real-dir work/lai_360p/real     --init release/models/transformnet.pth --iters 10000 --lr 5e-5     --precision fp32 --seq 11 --crop 256 --bs 8 --vgg-w 30 --lowfreq-w 10 --flow raft_large --workers 8
+
+# --- 720p model ---
+python src/s7a_lai_data.py --height 720                       # -> work/lai_720p/real
+python src/s7b_lai_train.py --out work/lai/transformnet_720p.pth --real-dir work/lai_720p/real     --init release/models/transformnet.pth --iters 10000 --lr 5e-5     --precision fp32 --seq 11 --crop 384 --bs 4 --vgg-w 30 --lowfreq-w 10 --flow raft_large --workers 8
 ```
 
-- If training stops, run the same command with `--resume` added. A checkpoint is written every 1000 iterations.
-- The loss log is `logs/s7b_lai_train_<name>.csv`. Watch the columns `st`/`lt` (temporal, should fall) and `vgg`/`lowfreq` (style and colour, should not keep rising).
+- Run long jobs inside `tmux` or with `nohup ... &`.
+- If training stops, run the same command again with `--resume` added. A checkpoint is written every 1000 iterations.
+- The loss log is `logs/s7b_lai_train_transformnet_360p.csv`:
+  - `st` and `lt` (flicker) should fall;
+  - `vgg` and `lowfreq` (style and colour) should not keep rising.
+- To train from scratch instead of fine-tuning, leave out `--init` and use `--iters 60000 --lr 1e-4`.
 
-**3. Evaluate and export.** The evaluation needs the frame caches from `run_all.py` (stages s1–s3):
+**GPU memory.** Measured peak memory, 11-frame sequences. It grows about linearly with the batch size. If your GPU is too small, add `--grad-ckpt`: gradients are identical, it uses about 1/5 of the memory, and it is somewhat slower.
 
-```bash
-LAI_CKPT=work/lai/transformnet_v2.pth python src/s4_eval.py --variants T0_M0 T0_M2g T2_M2g L_M0 L_M2g --tag _lai_v2 --procs 1
-python src/s8_export_mobile.py --lai-ckpt work/lai/transformnet_v2.pth
+| setting | normal | with `--grad-ckpt` |
+|---|---|---|
+| fp32, crop 256 (360p), per sample | ~4.2 GB | ~0.8 GB |
+| fp32, crop 384 (720p), per sample | ~9.3 GB | ~1.9 GB |
+| bf16, crop 256, per sample | ~2.5 GB | ~1.0 GB |
+| bf16, crop 384, per sample | ~5.8 GB | ~2.2 GB |
+
+So the commands above need:
+- **360p** (fp32, batch 8): about 34 GB, or about 7 GB with `--grad-ckpt`;
+- **720p** (fp32, batch 4): about 37 GB, or about 8 GB with `--grad-ckpt`.
+
+On a 24 GB card, add `--grad-ckpt`; on a 40–80 GB card it is not needed.
+
+### 3. Bring the model back and compare
+
+Copy `work/lai/transformnet_360p.pth` back to the PC that has the frame caches, and evaluate it there next to the current model:
+
+```powershell
+$env:LAI_CKPT = "work/lai/transformnet_360p.pth"
+python src/s4_eval.py --variants T0_M0 T0_M2g T2_M2g L_M2g --tag _lai_360p --procs 1
+python src/s8_export_mobile.py --size 720 1280 --lai-size 360 640 --lai-ckpt work/lai/transformnet_360p.pth
 ```
 
-On Windows PowerShell, set the checkpoint first with `$env:LAI_CKPT = "work/lai/transformnet_v2.pth"`. Use `--procs 1` on an 8 GB GPU; a 1080p Lai pass needs about 4 GB per process.
+The export runs AesFA at 720p and Lai at 360p. The app adds Lai's upsampled correction onto the 720p frame, so text keeps its full resolution (see `release/README.md`).
 
 ## Credits and licences
 

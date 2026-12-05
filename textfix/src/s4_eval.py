@@ -165,7 +165,7 @@ def job(args):
                        d_in=float(np.mean(cv2.mean(d, mask=in_u8)[:3])) if in_u8.any() else np.nan,
                        fringe=fg, fringe420=fg420, dab_band=dab, ms=fr['ms'].get(nm, 0.0))
             base_nm = 'T0_' + nm.split('_')[1] if '_' in nm else None
-            if t > 0 and base_nm and base_nm != nm and base_nm in outs and nm.split('_')[0] in ('T2', 'T12', 'L') and unrel.any():
+            if t > 0 and base_nm and base_nm != nm and base_nm in outs and nm.split('_')[0] in ('T2', 'T12', 'L', 'Lh', 'Lq') and unrel.any():
                 row['ghost'] = float(np.mean(cv2.mean(cv2.absdiff(im, outs[base_nm]), mask=unrel)[:3]))
                 row['unrel_frac'] = float(unrel.mean())
             imh = cv2.resize(im, (W // 2, H // 2), interpolation=cv2.INTER_AREA)

@@ -84,7 +84,8 @@ def to_coreml(traced, inputs, outputs, path):
     m.save(path); print('  ->', path)
 
 
-def params_json(H, W, lai_ckpt):
+def params_json(H, W, lai_ckpt, LH=None, LW=None):
+    LH, LW = LH or H, LW or W
     best = jload(os.path.join(WORK, 'best_params.json'))
     return {
         'input': {'height': H, 'width': W, 'color': 'RGB, float in [0,1], NCHW'},
@@ -108,13 +109,26 @@ def params_json(H, W, lai_ckpt):
         'lai': {'checkpoint': 'models/transformnet.pth', 'trained_from': os.path.relpath(lai_ckpt, ROOT).replace(os.sep, '/'), 'nf': 32, 'resblocks': 5,
                 'state_channels': 128, 'state_scale': 0.25,
                 'order': 'AesFA -> M2g -> Lai (the text repair must run before Lai)',
-                'first_frame': 'output = input, state = zeros', 'reset_on_scene_cut': True},
+                'first_frame': 'output = input, state = zeros', 'reset_on_scene_cut': True,
+                'model_input_size': [LH, LW],
+                'low_resolution_mode': 'if model_input_size < input size: p_low = area-resize(P_t), i_low = area-resize(I_t); '
+                                       'o_low = model(p_low, o_low_prev, i_low, i_low_prev, h, c); '
+                                       'O_t = P_t + bilinear-upsample(o_low - p_low)  (fine detail / text from full-res P_t); '
+                                       'keep o_low (not O_t) as o_low_prev for the next frame'},
+        'temporal_alternatives': {
+            'use': 'one of: lai (above), t2 (below), none; keep both in the app to compare on the device',
+            't2': dict(methods.T2_DEFAULT, what='O_t = a * warp(O_{t-1}, flow_t->t-1) + (1 - a) * P_t, '
+                       'a = amax * exp(-err / sig_e), err = mean_c |I_t - warp(I_{t-1})| on 0..255, a = 0 where the '
+                       'forward-backward flow check marks occlusion; flow from the ORIGINAL frames '
+                       '(on iPhone: Vision VNGenerateOpticalFlowRequest); known issue: ghosting on moving people'),
+        },
     }
 
 
 def main(a):
     H, W = a.size
-    assert H % 8 == 0 and W % 8 == 0, 'height and width must be multiples of 8'
+    LH, LW = a.lai_size or (H, W)
+    assert H % 8 == 0 and W % 8 == 0 and LH % 8 == 0 and LW % 8 == 0, 'heights and widths must be multiples of 8'
     os.makedirs(os.path.join(REL, 'models'), exist_ok=True); os.makedirs(os.path.join(REL, 'styles'), exist_ok=True)
     E, S, G = load_aesfa(device='cpu')
     # 1) bake style codes
@@ -133,32 +147,32 @@ def main(a):
         with torch.no_grad():
             tr = torch.jit.trace(m, (x,), check_trace=False)
         check('aesfa_' + st, m, tr, (x,))
-        p = os.path.join(REL, 'models', 'aesfa_%s.pt' % st); tr.save(p); print('  ->', p)
+        p = os.path.join(REL, 'models', 'aesfa_%s_%dx%d.pt' % (st, H, W)); tr.save(p); print('  ->', p)
         if a.coreml:
             to_coreml(tr, [('image', (1, 3, H, W))], ['stylised'], p[:-3] + '.mlpackage')
     # 3) Lai step
     net = TransformNet(); sd = torch.load(a.lai_ckpt, map_location='cpu', weights_only=True)
     net.load_state_dict(sd['model'] if 'model' in sd else sd); m = LaiStep(net.eval()).eval()
     st0 = styles()[0]
-    args = (frame('aesfa_T0', H, W, st0, 1), frame('aesfa_T0', H, W, st0, 0), frame('orig', H, W, None, 1), frame('orig', H, W, None, 0),
-            torch.zeros(1, 128, H // 4, W // 4), torch.zeros(1, 128, H // 4, W // 4))
+    args = (frame('aesfa_T0', LH, LW, st0, 1), frame('aesfa_T0', LH, LW, st0, 0), frame('orig', LH, LW, None, 1), frame('orig', LH, LW, None, 0),
+            torch.zeros(1, 128, LH // 4, LW // 4), torch.zeros(1, 128, LH // 4, LW // 4))
     with torch.no_grad():
         tr = torch.jit.trace(m, args, check_trace=False)
     check('lai_step', m, tr, args)
-    p = os.path.join(REL, 'models', 'lai_step.pt'); tr.save(p); print('  ->', p)
+    p = os.path.join(REL, 'models', 'lai_step_%dx%d.pt' % (LH, LW)); tr.save(p); print('  ->', p)
     if a.coreml:
-        to_coreml(tr, [('p_t', (1, 3, H, W)), ('o_prev', (1, 3, H, W)), ('i_t', (1, 3, H, W)), ('i_prev', (1, 3, H, W)),
-                       ('h', (1, 128, H // 4, W // 4)), ('c', (1, 128, H // 4, W // 4))], ['o_t', 'h_out', 'c_out'],
+        to_coreml(tr, [('p_t', (1, 3, LH, LW)), ('o_prev', (1, 3, LH, LW)), ('i_t', (1, 3, LH, LW)), ('i_prev', (1, 3, LH, LW)),
+                       ('h', (1, 128, LH // 4, LW // 4)), ('c', (1, 128, LH // 4, LW // 4))], ['o_t', 'h_out', 'c_out'],
                   p[:-3] + '.mlpackage')
     # generalisation check: traced graphs must also be right on inputs they were not traced with
-    args2 = (frame('aesfa_T0', H, W, st0, 41), frame('aesfa_T0', H, W, st0, 40), frame('orig', H, W, None, 41), frame('orig', H, W, None, 40),
-             torch.randn(1, 128, H // 4, W // 4) * 0.1, torch.randn(1, 128, H // 4, W // 4) * 0.1)
+    args2 = (frame('aesfa_T0', LH, LW, st0, 41), frame('aesfa_T0', LH, LW, st0, 40), frame('orig', LH, LW, None, 41), frame('orig', LH, LW, None, 40),
+             torch.randn(1, 128, LH // 4, LW // 4) * 0.1, torch.randn(1, 128, LH // 4, LW // 4) * 0.1)
     check('lai_step (other frame)', m, tr, args2)
-    m2 = AesFABaked(E, G, *codes[exported[0]]).eval(); tr2 = torch.jit.load(os.path.join(REL, 'models', 'aesfa_%s.pt' % exported[0]))
+    m2 = AesFABaked(E, G, *codes[exported[0]]).eval(); tr2 = torch.jit.load(os.path.join(REL, 'models', 'aesfa_%s_%dx%d.pt' % (exported[0], H, W)))
     check('aesfa (other frame)', m2, tr2, (frame('orig', H, W, None, 60),))
     torch.save({'model': net.state_dict()}, os.path.join(REL, 'models', 'transformnet.pth'))   # weights only, no optimiser
     # 4) parameters
-    jsave(params_json(H, W, a.lai_ckpt), os.path.join(REL, 'params.json'))
+    jsave(params_json(H, W, a.lai_ckpt, LH, LW), os.path.join(REL, 'params.json'))
     print('done ->', REL)
 
 
@@ -167,5 +181,7 @@ if __name__ == '__main__':
     ap.add_argument('--size', type=int, nargs=2, default=[720, 1280], metavar=('H', 'W'))
     ap.add_argument('--styles', nargs='*', default=None)
     ap.add_argument('--lai-ckpt', default=LAI_CKPT)
+    ap.add_argument('--lai-size', type=int, nargs=2, default=None, metavar=('H', 'W'),
+                    help='run Lai at a lower resolution than AesFA, e.g. --size 720 1280 --lai-size 360 640')
     ap.add_argument('--coreml', action='store_true', help='also write .mlpackage (needs coremltools, run on a Mac)')
     main(ap.parse_args())

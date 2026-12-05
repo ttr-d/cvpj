@@ -119,21 +119,30 @@ CKPT = os.environ.get('LAI_CKPT') or os.path.join(os.path.dirname(os.path.dirnam
 
 
 class LaiFilter:
-    """Stateful per-video filter: out_t = f(P_t, out_{t-1}, I_t, I_{t-1}); first frame passes through."""
-    def __init__(self, ckpt=CKPT, dev='cuda', precision='bf16'):
-        self.dev = dev
+    """Stateful per-video filter: out_t = f(P_t, out_{t-1}, I_t, I_{t-1}); first frame passes through.
+
+    scale < 1 ("low-resolution Lai"): the network runs on frames resized by `scale`; only its CORRECTION
+    (o_low - p_low) is upsampled (bilinear) and added to the full-resolution P_t. Fine detail, including the
+    repaired text strokes, therefore comes from the full-resolution P_t; the network can only remove flicker
+    at scales coarser than ~1/scale pixels. Cost ~ scale^2.
+    """
+    def __init__(self, ckpt=CKPT, dev='cuda', precision='bf16', scale=1.0):
+        self.dev, self.scale = dev, float(scale)
         self.dt = {'bf16': torch.bfloat16, 'fp16': torch.float16, 'fp32': None}[precision]
         self.net = TransformNet().to(dev).eval()
         sd = torch.load(ckpt, map_location='cpu', weights_only=True)
         self.net.load_state_dict(sd['model'] if 'model' in sd else sd)
         self.prev_o = self.prev_i = self.state = None
 
+    def _low(self, t, h, w):
+        return t if (h, w) == tuple(t.shape[-2:]) else F.interpolate(t, size=(h, w), mode='area')
+
     @torch.no_grad()
     def __call__(self, orig_bgr, proc_bgr):
         H, W = proc_bgr.shape[:2]
-        ph, pw = (-H) % 4, (-W) % 4
-        pad = lambda t: F.pad(t, (0, pw, 0, ph), mode='replicate') if (ph or pw) else t
-        i2, p2 = pad(bgr2t(orig_bgr, self.dev)), pad(bgr2t(proc_bgr, self.dev))
+        h = max(4, int(round(H * self.scale / 4)) * 4); w = max(4, int(round(W * self.scale / 4)) * 4)
+        P = bgr2t(proc_bgr, self.dev)
+        i2, p2 = self._low(bgr2t(orig_bgr, self.dev), h, w), self._low(P, h, w)
         if self.prev_o is None:
             o2 = p2
         else:
@@ -141,4 +150,7 @@ class LaiFilter:
                 o2, self.state = self.net(p2, self.prev_o, i2, self.prev_i, self.state)
             o2 = o2.float().clamp(0, 1)
         self.prev_o, self.prev_i = o2, i2
-        return t2bgr(o2[..., :H, :W])
+        if (h, w) == (H, W):
+            return t2bgr(o2)
+        corr = F.interpolate(o2 - p2, size=(H, W), mode='bilinear', align_corners=False)
+        return t2bgr(P + corr)
