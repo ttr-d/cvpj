@@ -38,7 +38,12 @@ def styliser(dev='cuda'):
     def run(bgr, st):
         if st not in codes:
             codes[st] = S.forward_test(load_style(st, dev), 'style')
-        return to_bgr(G.forward_test(E.forward_test(to_tensor(bgr, dev), 'content'), codes[st]))
+        # AesFA's octave convolutions halve the image 3 times: H and W must be multiples of 8. Other sizes
+        # (e.g. a 666-pixel-wide frame) are reflect-padded for the network and cropped back afterwards.
+        H, W = bgr.shape[:2]; ph, pw = (-H) % 8, (-W) % 8
+        x = cv2.copyMakeBorder(bgr, 0, ph, 0, pw, cv2.BORDER_REFLECT_101) if (ph or pw) else bgr
+        out = to_bgr(G.forward_test(E.forward_test(to_tensor(x, dev), 'content'), codes[st]))
+        return np.ascontiguousarray(out[:H, :W])
     return run
 
 
