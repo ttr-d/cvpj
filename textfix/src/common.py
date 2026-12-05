@@ -30,7 +30,13 @@ def seed_all(seed=SEED):
 
 
 def videos():
-    return sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(VIDEO_DIR, '*.mp4')))
+    """evaluation videos. Once clips.json exists (stage s1) the set is fixed to the videos in it, so extra
+    training videos copied into video/ (e.g. a full DSText download) never enter the evaluation."""
+    vs = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(VIDEO_DIR, '*.mp4')))
+    cj = os.path.join(WORK, 'clips.json')
+    if os.path.exists(cj):
+        clips = jload(cj); vs = [v for v in vs if v in clips]
+    return vs
 
 
 def styles():

@@ -7,7 +7,7 @@ synth: COCO val2017 images moved by a smooth random similarity transform (7 fram
        with one random style; the flow between any two frames is known exactly from the stored matrices.
        -> work/lai/synth/%04d/{orig,styl}_%d.png, work/lai/synth/index.json
 
---extra-videos DIR adds more street videos (all their frames are training frames, none is evaluated);
+All video files under <repo>/video/ (any sub-folder) are used; --extra-videos DIR adds folders elsewhere;
 --styles-per-video 6 stylises every video with all styles (default 3 = the report setting).
 --height H (e.g. 360 or 720): real frames are first resized to H lines and THEN stylised by AesFA at that size,
 exactly as the phone will run it (brush-stroke size relative to the scene depends on the input resolution).
@@ -45,18 +45,20 @@ def styliser(dev='cuda'):
 def real(sty, rng, height=0, out=None, extra=None, n_styles=3, max_extra=600):
     clips = jload(os.path.join(WORK, 'clips.json'))
     index = {}
-    srcs = [(v, os.path.join(VIDEO_DIR, v + '.mp4')) for v in videos()]
-    for folder in ([extra] if isinstance(extra, str) else (extra or [])):
-        # more training videos (searched recursively): every frame may be used. A file with the same name as an
-        # evaluation video (e.g. the full DSText release contains Video_119_1_9.mp4) is skipped: no test leakage.
-        test = set(clips)
+    # sources: the evaluation videos first (same order/style draw as the report run), then EVERY other video file
+    # under <repo>/video/ (all sub-folders, e.g. a whole DSText download) and under --extra-videos folders.
+    # Evaluation videos: only frames outside their evaluation clip (+/- MARGIN). Others: first max_extra frames.
+    # Same file name twice (e.g. a DSText copy that also contains Video_119_1_9.mp4) -> used once.
+    srcs = [(v, os.path.join(VIDEO_DIR, v + '.mp4')) for v in videos() if v in clips]
+    seen = set(v for v, _ in srcs)
+    roots = [os.path.join(FINAL, 'video')] + ([extra] if isinstance(extra, str) else list(extra or []))
+    for folder in roots:
         for f in sorted(glob.glob(os.path.join(folder, '**', '*.*'), recursive=True)):
             name = os.path.splitext(os.path.basename(f))[0]
-            if not f.lower().endswith(('.mp4', '.mov', '.m4v', '.avi', '.mkv')):
+            if not f.lower().endswith(('.mp4', '.mov', '.m4v', '.avi', '.mkv')) or name in seen:
                 continue
-            if name in test:
-                print('skip (evaluation video):', f); continue
-            srcs.append(('extra_' + name, f))
+            seen.add(name); srcs.append((name, f))
+    print('training videos: %d (%d evaluation videos, test clips excluded)' % (len(srcs), sum(v in clips for v, _ in srcs)), flush=True)
     for v, path in srcs:
         if v in clips:
             c = clips[v]
@@ -140,9 +142,9 @@ def synth(sty, rng):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--height', type=int, default=0, help='0 = native resolution')
-    ap.add_argument('--extra-videos', nargs='*', default=None, help='folders with more training videos (searched recursively)')
+    ap.add_argument('--extra-videos', nargs='*', default=None, help='more folders with training videos (searched recursively); everything under <repo>/video/ is always used')
     ap.add_argument('--styles-per-video', type=int, default=3, help='3 = report setting; 6 = every style')
-    ap.add_argument('--max-extra-frames', type=int, default=600, help='frames used from each extra video')
+    ap.add_argument('--max-extra-frames', type=int, default=600, help='frames used from each non-evaluation video')
     a = ap.parse_args()
     seed_all()
     rng = random.Random(0)
