@@ -23,7 +23,7 @@ Make a **new repository** for this. The existing `cs180` repo is a course-websit
 | `release/styles/style_codes.npz` | 58 KB | the baked AesFA style codes (section 3) |
 | `release/models/transformnet.pth` | 12 MB | trained Lai temporal network (weights only) |
 | AesFA code + `AesFA/ckpt/main.pth` | 38 MB | stylisation network. MIT licence (Sooyoung Kim, 2023): keep its `LICENSE` file, or link the authors' download instead of copying it |
-| `release/models/*.pt` *(optional)* | 10–12 MB each | TorchScript models (`aesfa_<style>_<H>x<W>.pt`, `lai_step_<H>x<W>.pt`), ready for Core ML conversion. Better as GitHub *Release* assets than in git |
+| `release/models/*.pt`, `reference_pipeline.py`, `test_vectors/` | 84 MB + 29 MB | TorchScript models (`aesfa_<style>_720x1280.pt`, `lai_step_<H>x<W>.pt`), the reference pipeline and its expected outputs, for the iOS developer (section 4) |
 | `.gitignore` | – | keeps the large folders below out |
 
 **Do not upload:**
@@ -90,26 +90,54 @@ To add a new style:
 2. Re-run the export.
 3. Use the `generic` M2 parameters, or tune them with `src/s5_tune.py`.
 
-## 4. Building the iPhone models
+## 4. For the iOS developer: start here
 
-```bash
-# on any machine with the cvpj environment
-python src/s8_export_mobile.py --size 720 1280            # TorchScript + params.json + style codes
-# on a Mac (Core ML conversion only runs on macOS/Linux): pip install coremltools
-python src/s8_export_mobile.py --size 720 1280 --coreml   # adds release/models/*.mlpackage (fp16, iOS 17)
-```
+The app can be built now. The Lai network is still being retrained for 360p / 720p, but a retrained model is a **drop-in replacement**: same file name pattern, same inputs and outputs. Only `models/lai_step_<H>x<W>.pt` (and its `.mlpackage`) changes.
 
-- The export checks every traced model against PyTorch on frames it was not traced with. The current export shows a difference of 0.
-- Height and width must be multiples of 8.
-- The Core ML models have a fixed input size. Export once per resolution you need.
+**Already in this folder**
 
-**App side.** This is not written yet. Implement it in Swift and Metal:
-1. Camera frame → `aesfa_<style>.mlpackage`.
-2. Text boxes: Apple Vision `VNRecognizeTextRequest` gives boxes and strings. Use it in place of the RapidOCR used in research.
-   - Run it every few frames, and track boxes in between.
-   - The gate's readability score r compares the recognised text of the stylised crop with that of the original crop.
-3. M2g: Lab conversion, Gaussian blur, stroke mask and feathering are all small per-box image operations. Write them as Metal or Accelerate (vImage) kernels.
-4. `lai_step.mlpackage`, feeding back `o_t`, `h`, `c`.
+| File | What it is |
+|---|---|
+| `models/aesfa_<style>_720x1280.pt` (6 styles) | AesFA with the style baked in. In: `image` (1,3,720,1280) RGB [0,1]. Out: stylised image, same shape |
+| `models/lai_step_360x640.pt` | Lai at 360p, the recommended low-resolution mode. In: `p_t, o_prev, i_t, i_prev` (1,3,360,640) RGB [0,1], `h, c` (1,128,90,160). Out: `o_t, h, c` |
+| `models/lai_step_720x1280.pt` | Lai at full 720p, for comparison. State is (1,128,180,320) |
+| `params.json` | every parameter: M2g per style, gate, stroke mask, Lai, T2 |
+| `reference_pipeline.py` | **the spec**: the whole per-frame pipeline in about 150 lines of Python, using only the files above |
+| `test_vectors/` | 4 synthetic frames with three text signs: inputs, boxes, and expected AesFA / M2g / final outputs for Lai 360p, Lai 720p and T2 |
+
+**Steps**
+1. **Convert the models to Core ML.** On a Mac:
+   ```bash
+   pip install coremltools
+   python src/s8_export_mobile.py --size 720 1280 --lai-size 360 640 --coreml
+   ```
+   This writes `.mlpackage` files: fp16, iOS 17, fixed input size.
+2. **Port `reference_pipeline.py`**:
+   - `PhonePipeline.stylise` → Core ML.
+   - `repair` → Swift + Accelerate/Metal. Port `src/strokes.py: stroke_mask` and `src/methods.py: m2, Gate`; these are small per-box image operations.
+   - `lai_step` (or `t2_step`) → Core ML + Metal. The text boxes come from Apple Vision (`VNRecognizeTextRequest`) instead of the test file.
+3. **Check against `test_vectors/`.** Feed `common/input_<t>.png` with the boxes in `cases.json` and compare:
+   - `common/aesfa_<t>.png` and `common/m2g_<t>.png`;
+   - `<case>/final_<t>.png`.
+
+   fp16 Core ML should agree within a few levels; the T2 case also depends on the optical flow used.
+4. **Measure on the device.** Use Xcode's Core ML performance report. Target 30 fps.
+
+**Rules that are easy to get wrong**
+- Colour: models take **RGB** in [0,1], NCHW. Camera buffers are usually BGRA, so convert first.
+- Order: AesFA → M2g → Lai. The text repair must run before Lai.
+- Lai, first frame of a video and after a scene cut:
+  - output = M2g frame;
+  - `h = c = 0`;
+  - don't call the network.
+- Low-resolution Lai:
+  - `O_t = P_t + upsample(o_low − p_low)`;
+  - keep `o_low`, **not** `O_t`, as `o_prev` for the next frame;
+  - downsample with area averaging, upsample bilinearly.
+- Gate:
+  - `r = 1 − NED(text read on the stylised crop, text read on the original crop)`;
+  - one gate state per tracked text box, so keep box ids stable across frames;
+  - Vision can run every few frames, reusing the last `r` in between.
 
 **Speed: measured on an RTX 5060 laptop GPU, not on an iPhone**
 

@@ -126,6 +126,19 @@
   "state_scale": 0.25,
   "order": "AesFA -> M2g -> Lai (the text repair must run before Lai)",
   "first_frame": "output = input, state = zeros",
-  "reset_on_scene_cut": true
+  "reset_on_scene_cut": true,
+  "model_input_size": [
+   360,
+   640
+  ],
+  "low_resolution_mode": "if model_input_size < input size: p_low = area-resize(P_t), i_low = area-resize(I_t); o_low = model(p_low, o_low_prev, i_low, i_low_prev, h, c); O_t = P_t + bilinear-upsample(o_low - p_low)  (fine detail / text from full-res P_t); keep o_low (not O_t) as o_low_prev for the next frame"
+ },
+ "temporal_alternatives": {
+  "use": "one of: lai (above), t2 (below), none; keep both in the app to compare on the device",
+  "t2": {
+   "amax": 0.6,
+   "sig_e": 8.0,
+   "what": "O_t = a * warp(O_{t-1}, flow_t->t-1) + (1 - a) * P_t, a = amax * exp(-err / sig_e), err = mean_c |I_t - warp(I_{t-1})| on 0..255, a = 0 where the forward-backward flow check marks occlusion; flow from the ORIGINAL frames (on iPhone: Vision VNGenerateOpticalFlowRequest); known issue: ghosting on moving people"
+  }
  }
 }

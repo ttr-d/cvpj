@@ -7,8 +7,7 @@ __pycache__/
 *.pyc
 # result videos contain the source footage: share only if you own it
 results/videos*/
-# exported TorchScript / Core ML models: attach to a GitHub Release instead of committing
-release/models/*.pt
+# Core ML packages are built on a Mac from the committed TorchScript models (release/README.md, section 4)
 release/models/*.mlpackage/
 # keep the small trained Lai weights
 !release/models/transformnet.pth
