@@ -35,14 +35,19 @@ final class AppState: ObservableObject {
     /// Styles whose Core ML model is in the app bundle (ios/tools/export_coreml.py).
     let styles: [String]
     @Published var style: String
-    @Published var compute: ComputeChoice = .auto
+    /// GPU: measured fastest on an iPhone 17 Pro at every size (the Neural Engine was 1.5-2x slower, Auto picks it).
+    @Published var compute: ComputeChoice = .gpu
+
+    /// 288x384 is the size that runs at ~30 fps on the GPU (29 ms/frame on an iPhone 17 Pro); see README.
+    static let preferredStyles = ["great_wave_288x384", "great_wave"]
 
     init() {
         styles = Stylizer.availableStyles().keys.sorted()
-        style = styles.contains("great_wave") ? "great_wave" : (styles.first ?? "")
+        style = Self.preferredStyles.first(where: styles.contains) ?? styles.first ?? ""
     }
 
+    /// "great_wave_288x384" -> "Great Wave 288x384"
     static func displayName(_ style: String) -> String {
-        style.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
+        style.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 }

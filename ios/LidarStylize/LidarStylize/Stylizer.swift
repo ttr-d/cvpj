@@ -57,6 +57,7 @@ final class Stylizer {
     // Everything below is guarded by `lock`.
     private var model: MLModel?
     private var loaded: (style: String, compute: ComputeChoice)?
+    private var inputSize = ""
     private var requested: (style: String, compute: ComputeChoice)?
     private var inputPool: CVPixelBufferPool?
     private var outputPool: CVPixelBufferPool?
@@ -64,10 +65,14 @@ final class Stylizer {
     private var busy = false
     private var latestOutput: CVPixelBuffer?
     private var status = "no style model loaded"
-    private var msAverage: Double = 0
-    private var fps: Double = 0
-    private var fpsCount = 0
-    private var fpsStart = ProcessInfo.processInfo.systemUptime
+    // Timing. The first predictions after a (re)load are slow (Core ML prepares the model), so they are skipped;
+    // ms/frame is the median of the last `window` predictions, fps is counted from the first measured one.
+    private static let warmupRuns = 3
+    private static let window = 20
+    private var warmupLeft = Stylizer.warmupRuns
+    private var recentMs: [Double] = []
+    private var measuredCount = 0
+    private var measureStart: TimeInterval = 0
 
     // MARK: - Model
 
@@ -96,10 +101,15 @@ final class Stylizer {
                 self.inputPool = inPool
                 self.outputPool = outPool
                 self.loaded = (style, compute)
+                if let image = model.modelDescription.inputDescriptionsByName["image"]?.imageConstraint {
+                    self.inputSize = "\(image.pixelsWide)×\(image.pixelsHigh)"
+                }
                 self.useOutputBacking = true
                 self.latestOutput = nil
-                self.msAverage = 0
-                self.status = "\(style) · \(compute.title) · waiting for first frame"
+                self.warmupLeft = Self.warmupRuns
+                self.recentMs = []
+                self.measuredCount = 0
+                self.status = "\(style) \(self.inputSize) · \(compute.title) · warming up…"
                 self.lock.unlock()
             } catch {
                 self.setStatus("could not load \(style): \(error.localizedDescription)")
@@ -206,18 +216,22 @@ final class Stylizer {
 
     /// Lock must be held.
     private func record(ms: Double) {
-        msAverage = msAverage == 0 ? ms : 0.9 * msAverage + 0.1 * ms
-        fpsCount += 1
+        guard let loaded else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if now - fpsStart >= 1 {
-            fps = Double(fpsCount) / (now - fpsStart)
-            fpsCount = 0
-            fpsStart = now
+        if warmupLeft > 0 {
+            warmupLeft -= 1
+            status = String(format: "%@ %@ · %@ · warming up (%.0f ms)…", loaded.style, inputSize, loaded.compute.title, ms)
+            if warmupLeft == 0 { measureStart = now }
+            return
         }
-        if let loaded {
-            status = String(format: "%@ · %@ · %.0f ms/frame · %.1f stylized fps",
-                            loaded.style, loaded.compute.title, msAverage, fps)
-        }
+        recentMs.append(ms)
+        if recentMs.count > Self.window { recentMs.removeFirst() }
+        measuredCount += 1
+        let median = recentMs.sorted()[recentMs.count / 2]
+        let elapsed = now - measureStart
+        let fpsText = elapsed > 0.5 ? String(format: "%.1f fps", Double(measuredCount) / elapsed) : "… fps"
+        status = String(format: "%@ %@ · %@ · %.0f ms/frame (median of %d) · %@",
+                        loaded.style, inputSize, loaded.compute.title, median, recentMs.count, fpsText)
     }
 
     private static func makePools(for model: MLModel) throws -> (CVPixelBufferPool, CVPixelBufferPool) {

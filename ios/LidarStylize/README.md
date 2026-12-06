@@ -23,7 +23,8 @@ The models aren't in git (about 5 MB each). Build them once from the repo root:
 ```bash
 python -m venv --system-site-packages ios/tools/.venv && ios/tools/.venv/bin/pip install "coremltools>=8,<9"
 ios/tools/.venv/bin/python ios/tools/export_coreml.py --check-vectors   # optional: compare with textfix/release/test_vectors
-ios/tools/.venv/bin/python ios/tools/export_coreml.py                   # 6 styles, 720×960 -> LidarStylize/Models/
+ios/tools/.venv/bin/python ios/tools/export_coreml.py --size 288 384 --tag-size   # 6 styles at the real-time size
+ios/tools/.venv/bin/python ios/tools/export_coreml.py                   # 6 styles, 720×960 (slow, for comparison)
 ```
 
 The script reuses `AesFABaked` from `textfix/src/s8_export_mobile.py` and the committed style codes. It produces
@@ -34,6 +35,21 @@ RGB image in / RGB image out at the camera's 4:3 aspect ratio. Xcode picks up ev
 - **fp16 speckles:** run on the GPU or Neural Engine, fp16 leaves about 0.2 % of pixels more than 10 levels off,
   as scattered speckles. On the CPU, or with `--fp32`, the output matches.
   Compare on the phone with the **Compute** menu (Auto / ANE / GPU / CPU).
+
+**Speed on an iPhone 17 Pro** (Great Wave, fp16, model time per frame, median of 20 after 3 warm-up runs):
+
+| Input (H×W) | GPU | Neural Engine | Auto |
+|---|---|---|---|
+| 288×384 | **29 ms (~30 fps)** | 45 ms | — |
+| 360×480 | 57 ms | 98 ms | — |
+| 528×704 | 84 ms | not measured | — |
+| 720×960 | 160 ms | 254 ms | 240 ms |
+
+- The GPU is fastest at every size, and Auto picks the slower Neural Engine path, so the app defaults to
+  **288×384 on the GPU**. Why the Neural Engine is slow is still open (likely ops that fall back to the CPU;
+  Xcode's Core ML performance report on the device shows which).
+- Text comes out unreadable at 288×384, but that's by design: M2g repairs text from the full-resolution camera image.
+- No fp16 speckles were visible on the phone at any size.
 
 **Style tab:**
 - The stylized camera image. It runs only while this tab is selected.
@@ -99,8 +115,7 @@ Per frame: **AesFA → M2g → Lai**, in that order.
    Then drag the `.mlpackage` files into the Xcode project. They are git-ignored, so rebuild them from the `.pt` files.
    Check correctness against `test_vectors/` with the **default** 720×1280 export first, since the expected
    outputs were made at that size.
-2. ~~**Stylize**~~: done (see "Style models" above). Still to measure: ms/frame per compute unit, and whether
-   fp16 speckles are visible. If 720×960 is too slow, re-export with `--size 540 720`.
+2. ~~**Stylize**~~: done (see "Style models" above): 288×384 on the GPU, ~30 fps.
 3. **Text boxes:**
    - Detect with Vision's `VNRecognizeTextRequest` every few frames.
    - Keep box ids stable using this app's depth reprojection: fit a plane to the depth inside a box, lift its

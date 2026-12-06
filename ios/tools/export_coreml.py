@@ -17,7 +17,8 @@ Usage (from the repo root):
   python -m venv --system-site-packages ios/tools/.venv && ios/tools/.venv/bin/pip install "coremltools>=8,<9"
   ios/tools/.venv/bin/python ios/tools/export_coreml.py --check-vectors      # verify against the reference first
   ios/tools/.venv/bin/python ios/tools/export_coreml.py                      # all 6 styles at 720x960
-  ios/tools/.venv/bin/python ios/tools/export_coreml.py --styles great_wave --size 540 720
+  ios/tools/.venv/bin/python ios/tools/export_coreml.py --styles great_wave --size 360 480 --tag-size
+Sizes must be multiples of 8; at the camera's 4:3 aspect that means (24n)x(32n): 288x384, 360x480, 528x704, 720x960.
 """
 import os, sys, argparse, glob, shutil, tempfile
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
@@ -125,6 +126,8 @@ def main():
     ap.add_argument('--styles', nargs='*', default=None, help='default: all 6')
     ap.add_argument('--out', default=DEFAULT_OUT)
     ap.add_argument('--check-vectors', action='store_true', help='only verify against textfix/release/test_vectors')
+    ap.add_argument('--tag-size', action='store_true',
+                    help='name models AesFA_<style>_<H>x<W>, so several sizes show up side by side in the app')
     ap.add_argument('--fp32', action='store_true',
                     help='full precision. fp16 (default) is what the Neural Engine runs; measured on this Mac, '
                          'fp16 on GPU/Neural Engine leaves ~0.2%% of pixels >10 levels off (scattered speckles), '
@@ -142,7 +145,8 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     for st in a.styles or STYLES:
         print('%s %dx%d' % (st, H, W))
-        export(E, G, codes, st, H, W, os.path.join(a.out, 'AesFA_%s.mlpackage' % st), fp32=a.fp32)
+        name = 'AesFA_%s%s.mlpackage' % (st, '_%dx%d' % (H, W) if a.tag_size else '')
+        export(E, G, codes, st, H, W, os.path.join(a.out, name), fp32=a.fp32)
 
 
 if __name__ == '__main__':

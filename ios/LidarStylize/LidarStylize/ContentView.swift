@@ -18,7 +18,7 @@ struct ContentView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                HStack {
+                HStack(spacing: 4) {
                     if state.styles.isEmpty {
                         Text("No style models: run ios/tools/export_coreml.py")
                             .font(.caption)
@@ -30,21 +30,21 @@ struct ContentView: View {
                             }
                         }
                         .pickerStyle(.menu)
+                        .fixedSize()            // keep the selected name on one line
                         Picker("Compute", selection: $state.compute) {
                             ForEach(ComputeChoice.allCases) { choice in
                                 Text(choice.title).tag(choice)
                             }
                         }
                         .pickerStyle(.menu)
+                        .fixedSize()
                     }
-                    Spacer()
-                    Toggle("Smoothed depth", isOn: $state.useSmoothedDepth)
-                        .labelsHidden()
-                    Text("Smooth depth")
-                        .font(.caption)
-                        .foregroundStyle(.white)
+                    Spacer(minLength: 0)
                 }
                 .tint(.white)
+                Toggle("Smoothed depth", isOn: $state.useSmoothedDepth)
+                    .font(.caption)
+                    .foregroundStyle(.white)
             }
             .padding(12)
             .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
