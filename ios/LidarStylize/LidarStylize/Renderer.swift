@@ -34,7 +34,9 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
     private let queue: MTLCommandQueue
     private let ycbcrPipeline: MTLComputePipelineState
     private let reprojPipeline: MTLComputePipelineState
+    private let modelInputPipeline: MTLComputePipelineState
     private let displayPipeline: MTLRenderPipelineState
+    private let stylizer = Stylizer()
     private var textureCache: CVMetalTextureCache?
     private let session = ARSession()
     private let state: AppState
@@ -75,6 +77,7 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
         do {
             ycbcrPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "ycbcrToRGB")!)
             reprojPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "reproject")!)
+            modelInputPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "toModelInput")!)
             let desc = MTLRenderPipelineDescriptor()
             desc.vertexFunction = library.makeFunction(name: "displayVertex")
             desc.fragmentFunction = library.makeFunction(name: "displayFragment")
@@ -174,6 +177,30 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
             enc.endEncoding()
         }
 
+        // 1b. Style: if the model is idle, copy this camera frame into its input buffer (resized to the
+        //     model's input size). The model runs after the GPU finishes, on the stylizer's own queue.
+        let stylizeThisFrame = state.mode == .stylized && !state.style.isEmpty
+        if stylizeThisFrame {
+            stylizer.request(style: state.style, compute: state.compute)
+        }
+        var styleInput: CVPixelBuffer?
+        var styleInputRef: CVMetalTexture?
+        if stylizeThisFrame, let buffer = stylizer.reserveInput() {
+            if let ref = makeTexture(buffer, .bgra8Unorm, plane: 0, writable: true),
+               let target = CVMetalTextureGetTexture(ref),
+               let enc = cmd.makeComputeCommandEncoder() {
+                enc.setComputePipelineState(modelInputPipeline)
+                enc.setTexture(curRGB, index: 0)
+                enc.setTexture(target, index: 1)
+                dispatch(enc, modelInputPipeline, target.width, target.height)
+                enc.endEncoding()
+                styleInput = buffer
+                styleInputRef = ref
+            } else {
+                stylizer.cancel()
+            }
+        }
+
         // 2. Reproject the previous frame into this one.
         let stats = device.makeBuffer(length: 4 * MemoryLayout<UInt32>.stride, options: .storageModeShared)!
         memset(stats.contents(), 0, stats.length)
@@ -199,11 +226,20 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
             enc.endEncoding()
         }
 
-        // 3. Draw.
+        // 3. Draw. The Style view shows the newest finished model output (camera until the first one arrives).
+        var styleBuffer: CVPixelBuffer?
+        var styleRef: CVMetalTexture?
+        if state.mode == .stylized, let buffer = stylizer.latest(), let ref = makeTexture(buffer, .bgra8Unorm, plane: 0) {
+            styleBuffer = buffer
+            styleRef = ref
+        }
+        let styleTex = styleRef.flatMap { CVMetalTextureGetTexture($0) }
+        let shownMode: ViewMode = (state.mode == .stylized && styleTex == nil) ? .camera : state.mode
+
         pass.colorAttachments[0].loadAction = .dontCare   // the full-screen triangle covers every pixel
         if let enc = cmd.makeRenderCommandEncoder(descriptor: pass) {
             var u = DisplayUniforms(viewToImage: viewToImage(frame, view.drawableSize),
-                                    mode: Int32(state.mode.rawValue),
+                                    mode: Int32(shownMode.rawValue),
                                     hasWarp: didWarp ? 1 : 0,
                                     depthMax: depthMaxMetres,
                                     errScale: errorDisplayGain)
@@ -214,6 +250,7 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
             enc.setFragmentTexture(dTex, index: 1)
             enc.setFragmentTexture(warped, index: 2)
             enc.setFragmentTexture(errTex, index: 3)
+            enc.setFragmentTexture(styleTex, index: 4)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             enc.endEncoding()
         }
@@ -227,14 +264,23 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
 
         cmd.present(drawable)
 
-        let keepAlive = [yRef, cRef, dRef, qRef]   // the CVMetalTextures must outlive the GPU work
+        // Textures made from pixel buffers must outlive the GPU work that uses them.
+        let keepAlive: [Any?] = [yRef, cRef, dRef, qRef, styleInputRef, styleBuffer, styleRef]
         let report = frameCount % 15 == 0
         let tracking = Self.describe(frame.camera.trackingState)
         let depthSize = "\(dTex.width)×\(dTex.height)"
+        let stylizer = self.stylizer
+        let showStyleStatus = state.mode == .stylized
         cmd.addCompletedHandler { [weak self] _ in
             _ = keepAlive
+            if let styleInput {
+                stylizer.run(styleInput)   // the GPU has finished writing it
+            }
             if report {
                 var line = "tracking \(tracking) · depth \(depthSize)"
+                if showStyleStatus {
+                    line += "\n" + stylizer.statusLine
+                }
                 if didWarp {
                     // stats: [0] Σ err with warp, [1] # unoccluded, [2] Σ err without warp, [3] # sampled (0–255 scale)
                     let p = stats.contents().bindMemory(to: UInt32.self, capacity: 4)
@@ -264,13 +310,16 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
                             threadsPerThreadgroup: MTLSize(width: tw, height: th, depth: 1))
     }
 
-    private func makeTexture(_ buffer: CVPixelBuffer, _ format: MTLPixelFormat, plane: Int) -> CVMetalTexture? {
+    private func makeTexture(_ buffer: CVPixelBuffer, _ format: MTLPixelFormat, plane: Int, writable: Bool = false) -> CVMetalTexture? {
         guard let textureCache else { return nil }
         let planar = CVPixelBufferIsPlanar(buffer)
         let w = planar ? CVPixelBufferGetWidthOfPlane(buffer, plane) : CVPixelBufferGetWidth(buffer)
         let h = planar ? CVPixelBufferGetHeightOfPlane(buffer, plane) : CVPixelBufferGetHeight(buffer)
+        let attributes: CFDictionary? = writable
+            ? [kCVMetalTextureUsage as String: MTLTextureUsage([.shaderRead, .shaderWrite]).rawValue] as CFDictionary
+            : nil
         var texture: CVMetalTexture?
-        let status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, buffer, nil, format, w, h, plane, &texture)
+        let status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, buffer, attributes, format, w, h, plane, &texture)
         return status == kCVReturnSuccess ? texture : nil
     }
 

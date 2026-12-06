@@ -50,6 +50,21 @@ kernel void ycbcrToRGB(texture2d<float, access::sample> yTex   [[texture(0)]],
 }
 
 // ---------------------------------------------------------------------------
+// 1b. Camera RGB -> the style model's input buffer (BGRA pixel buffer, any size).
+//     Writing float4(r, g, b, a) to a bgra8Unorm texture stores the channels in BGRA order.
+// ---------------------------------------------------------------------------
+
+kernel void toModelInput(texture2d<float, access::sample> src [[texture(0)]],
+                         texture2d<float, access::write>  dst [[texture(1)]],
+                         uint2 gid [[thread_position_in_grid]])
+{
+    uint W = dst.get_width(), H = dst.get_height();
+    if (gid.x >= W || gid.y >= H) return;
+    float2 uv = (float2(gid) + 0.5) / float2(float(W), float(H));
+    dst.write(float4(src.sample(linearClamp, uv).rgb, 1.0), gid);
+}
+
+// ---------------------------------------------------------------------------
 // 2. Depth-based reprojection. Replaces s3a_flow.py (RAFT + warp + occlusion):
 //
 //    X      = z · K⁻¹ · [u, v, 1]          lift the pixel to 3D with LiDAR depth
@@ -168,9 +183,11 @@ fragment float4 displayFragment(VOut in [[stage_in]],
                                 texture2d<float> rgbTex    [[texture(0)]],
                                 texture2d<float> depthTex  [[texture(1)]],
                                 texture2d<float> warpedTex [[texture(2)]],
-                                texture2d<float> errTex    [[texture(3)]])
+                                texture2d<float> errTex    [[texture(3)]],
+                                texture2d<float> styleTex  [[texture(4)]])
 {
     const float3 magenta = float3(0.85, 0.0, 0.85);
+    if (U.mode == 6) return float4(styleTex.sample(linearClamp, in.uv).rgb, 1.0);  // Style (AesFA output)
     float3 rgb = rgbTex.sample(linearClamp, in.uv).rgb;
 
     if (U.mode == 0) return float4(rgb, 1.0);                                   // RGB

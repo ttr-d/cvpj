@@ -4,5 +4,7 @@ xcuserdata/
 DerivedData/
 build/
 .DS_Store
+# Python environment for ios/tools/export_coreml.py
+tools/.venv/
 # Core ML packages are generated from textfix/release/models/*.pt (textfix/release/README.md, section 4)
 *.mlpackage/

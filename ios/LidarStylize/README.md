@@ -16,6 +16,31 @@ A starter iPhone app for porting `textfix` to real time. It shows the camera ima
    On first launch, trust the developer profile on the phone (*Settings → General → VPN & Device Management*).
    The Simulator won't work, because it has no camera or LiDAR.
 
+## Style models (AesFA on Core ML)
+
+The models aren't in git (about 5 MB each). Build them once from the repo root:
+
+```bash
+python -m venv --system-site-packages ios/tools/.venv && ios/tools/.venv/bin/pip install "coremltools>=8,<9"
+ios/tools/.venv/bin/python ios/tools/export_coreml.py --check-vectors   # optional: compare with textfix/release/test_vectors
+ios/tools/.venv/bin/python ios/tools/export_coreml.py                   # 6 styles, 720×960 -> LidarStylize/Models/
+```
+
+The script reuses `AesFABaked` from `textfix/src/s8_export_mobile.py` and the committed style codes. It produces
+RGB image in / RGB image out at the camera's 4:3 aspect ratio. Xcode picks up everything in `Models/` automatically.
+
+- **Check against the test vectors:** PyTorch matches DCT's `aesfa_<t>.png` exactly. Core ML fp16 is 0.4 levels
+  off on average.
+- **fp16 speckles:** run on the GPU or Neural Engine, fp16 leaves about 0.2 % of pixels more than 10 levels off,
+  as scattered speckles. On the CPU, or with `--fp32`, the output matches.
+  Compare on the phone with the **Compute** menu (Auto / ANE / GPU / CPU).
+
+**Style tab:**
+- The stylized camera image. It runs only while this tab is selected.
+- The model runs on its own queue. When it's slower than the camera, the stylized image updates less
+  often, but the app never stalls.
+- The readout shows `ms/frame` (model time) and `stylized fps`. The target is 30 fps, about 33 ms.
+
 ## What you'll see
 
 | Tab | Shows | What to check |
@@ -74,8 +99,8 @@ Per frame: **AesFA → M2g → Lai**, in that order.
    Then drag the `.mlpackage` files into the Xcode project. They are git-ignored, so rebuild them from the `.pt` files.
    Check correctness against `test_vectors/` with the **default** 720×1280 export first, since the expected
    outputs were made at that size.
-2. **Stylize:** run `aesfa_<style>` on `curRGB` (RGB in [0, 1]) and display the result instead of the camera image.
-   Measure the time per frame with Xcode's Core ML performance report.
+2. ~~**Stylize**~~: done (see "Style models" above). Still to measure: ms/frame per compute unit, and whether
+   fp16 speckles are visible. If 720×960 is too slow, re-export with `--size 540 720`.
 3. **Text boxes:**
    - Detect with Vision's `VNRecognizeTextRequest` every few frames.
    - Keep box ids stable using this app's depth reprojection: fit a plane to the depth inside a box, lift its
