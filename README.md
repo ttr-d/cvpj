@@ -37,7 +37,7 @@ For training, also put `vgg_normalised.pth` into `AesFA/` (from the [AdaIN relea
 - `raft_large_C_T_SKHT_V2-ff5fadd5.pth` with `--flow raft_large`;
 - `raft_small_C_T_V2-01064c6d.pth` with the default `--flow raft_small`.
 
-Copy the file from a machine that has it; on Windows that is `%USERPROFILE%\.cache	orch\hub\checkpoints\`. Then either put it in the folder printed by `python -c "import torch; print(torch.hub.get_dir())"` followed by `/checkpoints/`, or pass `--raft-weights /path/to/the.pth`. Without it, the training script stops with a message naming the missing file.
+Copy the file from a machine that has it; on Windows that is `%USERPROFILE%/.cache/torch/hub/checkpoints/`. Then either put it in the folder printed by `python -c "import torch; print(torch.hub.get_dir())"` followed by `/checkpoints/`, or pass `--raft-weights /path/to/the.pth`. Without it, the training script stops with a message naming the missing file.
 
 ## Use the trained model
 
