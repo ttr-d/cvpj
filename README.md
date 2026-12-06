@@ -23,12 +23,21 @@ datasets/                 Total-Text, COCO val2017, not included
 ## Setup
 
 ```bash
-conda create -n cvpj python=3.13 && conda activate cvpj
-pip install torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130   # match your CUDA
-pip install -r requirements.txt
+conda create -n cvpj python=3.11 && conda activate cvpj      # 3.10-3.13 all work; results were made with 3.13
+# PyTorch built for your CUDA version (https://pytorch.org/get-started/locally/), e.g.
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements.txt          # or, on a training server, only: pip install -r requirements-train.txt
 ```
 
-For training only, also download `vgg_normalised.pth` from the [AdaIN release](https://github.com/naoto0804/pytorch-AdaIN/releases/tag/v0.0.0) into `AesFA/`.
+`requirements.txt` gives minimum versions. The exact versions the results were made with are listed next to them.
+
+For training, also put `vgg_normalised.pth` into `AesFA/` (from the [AdaIN release](https://github.com/naoto0804/pytorch-AdaIN/releases/tag/v0.0.0), or copy it from a PC that has it).
+
+**Offline server.** Training needs the RAFT optical-flow weights:
+- `raft_large_C_T_SKHT_V2-ff5fadd5.pth` with `--flow raft_large`;
+- `raft_small_C_T_V2-01064c6d.pth` with the default `--flow raft_small`.
+
+Copy the file from a machine that has it; on Windows that is `%USERPROFILE%\.cache	orch\hub\checkpoints\`. Then either put it in the folder printed by `python -c "import torch; print(torch.hub.get_dir())"` followed by `/checkpoints/`, or pass `--raft-weights /path/to/the.pth`. Without it, the training script stops with a message naming the missing file.
 
 ## Use the trained model
 

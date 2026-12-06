@@ -110,6 +110,29 @@ def raft_flows(raft, o):
     return f[:, :T - 1], f[:, T - 1:]
 
 
+def load_raft(kind, path=None):
+    """RAFT for the training flows. Offline servers: pass --raft-weights FILE, or put the file torchvision would
+    download into torch.hub.get_dir()/checkpoints/ (names below)."""
+    from torchvision.models import optical_flow as of
+    w = of.Raft_Large_Weights.C_T_SKHT_V2 if kind == 'raft_large' else of.Raft_Small_Weights.C_T_V2
+    net = of.raft_large(weights=None) if kind == 'raft_large' else of.raft_small(weights=None)
+    if path is None:
+        fname = os.path.basename(w.url)
+        path = os.path.join(torch.hub.get_dir(), 'checkpoints', fname)
+        if not os.path.exists(path):
+            try:
+                torch.hub.load_state_dict_from_url(w.url, progress=True)
+            except Exception as e:
+                raise SystemExit(
+                    'Cannot download the %s weights (%s).\n'
+                    'Offline? Copy %s from a machine that has it (Windows: %%USERPROFILE%%/.cache/torch/hub/checkpoints) to\n'
+                    '  %s\n'
+                    'or pass --raft-weights /path/to/%s' % (kind, e, fname, path, fname))
+    net.load_state_dict(torch.load(path, map_location='cpu', weights_only=True))
+    print('RAFT weights:', path, flush=True)
+    return net
+
+
 def loop(it):
     while True:
         for b in it:
@@ -131,9 +154,7 @@ def main(a):
     scaler = torch.amp.GradScaler('cuda', enabled=(a.precision == 'fp16'))
     net = TransformNet().to(dev).train()
     vgg = vgg_relu41(dev)
-    from torchvision.models import optical_flow as of
-    raft = (of.raft_large(weights=of.Raft_Large_Weights.C_T_SKHT_V2) if a.flow == 'raft_large'
-            else of.raft_small(weights=of.Raft_Small_Weights.C_T_V2)).to(dev).eval()
+    raft = load_raft(a.flow, a.raft_weights).to(dev).eval()
     opt = torch.optim.Adam(net.parameters(), lr=a.lr, betas=(0.9, 0.999))
     kw = dict(batch_size=a.bs, num_workers=a.workers, persistent_workers=True, pin_memory=True)
     real = loop(DataLoader(RealSeq(10 ** 7, REAL_DIR, SEQ, CROP), **kw)); syn = loop(DataLoader(SynthSeq(10 ** 7, SYNTH_DIR, CROP), **kw))
@@ -215,6 +236,7 @@ if __name__ == '__main__':
     ap.add_argument('--vgg-w', type=float, default=10.); ap.add_argument('--lowfreq-w', type=float, default=0.)
     ap.add_argument('--flow', choices=['raft_small', 'raft_large'], default='raft_small')
     ap.add_argument('--save-every', type=int, default=1000)
+    ap.add_argument('--raft-weights', default=None, help='local RAFT .pth (offline servers); default: torch hub cache')
     ap.add_argument('--init', default=None, help='fine-tune from these weights, e.g. work/lai/transformnet.pth')
     ap.add_argument('--grad-ckpt', action='store_true', help='gradient checkpointing: ~1/3 of the memory, slower')
     ap.add_argument('--real-dir', default=None, help='e.g. work/lai_360p/real (default work/lai/real, native resolution)')

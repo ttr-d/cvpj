@@ -1,0 +1,5 @@
+# Only what the Lai data generation and training need (s7a_lai_data.py, s7b_lai_train.py).
+# Install PyTorch (torch>=2.4, torchvision>=0.19) for your CUDA version first.
+numpy>=1.24
+opencv-python-headless>=4.8
+pillow>=9.0
