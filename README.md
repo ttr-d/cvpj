@@ -16,6 +16,7 @@ textfix/src/              pipeline: s1 clip selection … s6 report, s7 Lai data
 textfix/styles/           6 public-domain style paintings (sources in SOURCES.md)
 textfix/work/             best_params.json (tuned repair / gate parameters), clips.json (evaluation clips)
 textfix/release/          params.json, baked style codes, trained Lai weights (models/transformnet.pth)
+ios/LidarStylize/         iPhone app (ARKit + LiDAR + Metal), work in progress: see ios/LidarStylize/README.md
 video/Street_View_Outdoor/   your input videos (*.mp4), not included
 datasets/                 Total-Text, COCO val2017, not included
 ```

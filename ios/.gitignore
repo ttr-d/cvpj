@@ -1,0 +1,8 @@
+# Xcode per-user state and build output
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.DS_Store
+# Core ML packages are generated from textfix/release/models/*.pt (textfix/release/README.md, section 4)
+*.mlpackage/
