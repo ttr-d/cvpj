@@ -15,14 +15,21 @@
 # Overall progress: lai3_<jobid>.out (in the folder you submitted from); per-job logs: $REPO/logs/
 set -u
 
+# Slurm jobs may run with a different HOME / XDG_CACHE_HOME (e.g. under /var/lib), which moves PyTorch's cache.
+# Point PyTorch at the real user folder: ~/.cache/torch/hub/checkpoints is where the RAFT weights are.
+REAL_HOME=$(getent passwd "$(id -un)" | cut -d: -f6)
+export TORCH_HOME=$REAL_HOME/.cache/torch
+
 # ======== edit these paths ========
-REPO=$HOME/cvpj/textfix                                   # the textfix folder of the clone
-PY=$HOME/miniconda3/envs/cvpj/bin/python                  # full path: `conda activate cvpj; which python`
-RAFT_WEIGHTS=$HOME/weights/raft_large_C_T_SKHT_V2-ff5fadd5.pth   # local copy (no internet on the node)
+# REAL_HOME = your real home folder (inside a Slurm job $HOME may point somewhere else).
+REPO=$REAL_HOME/cvpj/textfix                               # the textfix folder of the clone
+PY=$REAL_HOME/miniconda3/envs/cvpj/bin/python              # full path: `conda activate cvpj; which python`
+RAFT_WEIGHTS=$REAL_HOME/.cache/torch/hub/checkpoints/raft_large_C_T_SKHT_V2-ff5fadd5.pth
 WORKERS=4                                                 # data-loading processes per job (~ cpus-per-task / 4)
 # ==================================
 
 echo "== $(date)  host $(hostname)  job ${SLURM_JOB_ID:-none}"
+echo "== HOME=${HOME:-unset}  XDG_CACHE_HOME=${XDG_CACHE_HOME:-unset}  -> TORCH_HOME=$TORCH_HOME"
 echo "== CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset}"
 nvidia-smi --query-gpu=index,name,memory.total --format=csv || true
 
@@ -39,20 +46,22 @@ mkdir -p logs work/lai
 [ -f ../AesFA/vgg_normalised.pth ] || fail "missing $REPO/../AesFA/vgg_normalised.pth"
 [ -f work/lai/synth/index.json ] || fail "missing work/lai/synth (copy textfix/work/lai/synth from the PC)"
 [ -f work/lai_360p/real/index.json ] || fail "missing work/lai_360p/real (360p data)"
+[ -f "$RAFT_WEIGHTS" ] || fail "missing RAFT weights: $RAFT_WEIGHTS"
 HUB=$("$PY" -c "import torch; print(torch.hub.get_dir())")/checkpoints
-mkdir -p "$HUB"
-if [ ! -f "$HUB/raft_large_C_T_SKHT_V2-ff5fadd5.pth" ]; then
-    [ -f "$RAFT_WEIGHTS" ] || fail "missing RAFT weights: neither $HUB/raft_large_C_T_SKHT_V2-ff5fadd5.pth nor $RAFT_WEIGHTS"
-    cp "$RAFT_WEIGHTS" "$HUB/" || fail "cannot copy RAFT weights to $HUB"
+echo "== PyTorch cache: $HUB"
+if [ ! -f "$HUB/raft_large_C_T_SKHT_V2-ff5fadd5.pth" ]; then      # older code reads RAFT from the cache only
+    mkdir -p "$HUB" && cp "$RAFT_WEIGHTS" "$HUB/" || fail "cannot put RAFT weights into $HUB"
 fi
-echo "== checks passed"
+# newer code: give the file explicitly as well (then the cache location no longer matters)
+RW=""; "$PY" src/s7b_lai_train.py --help | grep -q -- --raft-weights && RW="--raft-weights $RAFT_WEIGHTS"
+echo "== checks passed ${RW:+(using $RW)}"
 
 # ---- the 3 GPUs Slurm gave us (their ids may not be 0,1,2) ----
 IFS=',' read -ra G <<< "${CUDA_VISIBLE_DEVICES:-0,1,2}"
 [ ${#G[@]} -ge 3 ] || fail "need 3 GPUs, got: ${CUDA_VISIBLE_DEVICES:-none}"
 
 COMMON="--init release/models/transformnet.pth --iters 10000 --lr 5e-5 --precision fp32 --seq 11 \
---grad-ckpt --lowfreq-w 10 --flow raft_large --workers $WORKERS"
+--grad-ckpt --lowfreq-w 10 --flow raft_large --workers $WORKERS $RW"
 
 # GPU A: 720p data, then 720p training (resumes automatically if a checkpoint exists)
 (
