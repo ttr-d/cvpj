@@ -1,0 +1,3 @@
+Code: cvpj_ref/textfix/src/hfskip.py ->  from hfskip import HFSkipAesFA;  model = HFSkipAesFA(ckpt="5_weights/realtext_skip_v2_step250.pth")  (or synthetic_skip.pth)
+These files hold only the skip + LoRA weights (245k params); the frozen base AesFA weights come from AesFA/ckpt/main.pth.
+Use device='cuda' or 'mps' via HFSkipAesFA(ckpt=..., device=...); lora rank defaults to 8 (matches both checkpoints).
