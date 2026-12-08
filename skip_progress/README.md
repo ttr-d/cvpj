@@ -49,9 +49,9 @@ This matters for the phone. The skip alone needs no OCR or detector, and it stil
 ## 4. Trade-off: readability vs. style
 
 - The skip pulls text back toward the photo. So the output changes more than plain AesFA does. That is the style cost.
-- Real-text v2 reads best, but it changes more around signs. It also leaves faint colour fringes on letter edges.
-- **Synthetic skip = more balanced. Real-text v2 = most readable.**
-- Side-by-side: `2_gifs/05_synth_vs_real.gif` and `2_gifs/06_synth_vs_real_full.gif` (**coming** — still being rendered).
+- Real-text v2 reads best, but on some paintings it loses much of the style across the whole frame, not just around signs. On The Great Wave it looks like a tinted, lightly hatched photo; on Composition VII the two are nearly identical. It also leaves faint colour fringes on letter edges.
+- **Synthetic skip = more balanced and still painterly. Real-text v2 = most readable, but weaker style on some paintings.**
+- Side-by-side: `2_gifs/05_synth_vs_real.gif` and `2_gifs/06_synth_vs_real_full.gif`.
 
 ![Close-ups](1_slides/03_closeups_skip_vs_m2g.png)
 
@@ -81,7 +81,7 @@ This matters for the phone. The skip alone needs no OCR or detector, and it stil
 
 ## What's in this folder
 
-> **Note:** all images, GIFs and videos below (except the coming `05`/`06`/`synth_vs_real`) show the **synthetic skip**. The bar chart `02_results_comparison` also shows the synthetic skip (0.863), not real-text v2 (0.883).
+> **Note:** all images, GIFs and videos below (except `05`/`06`/`synth_vs_real`, which compare synthetic vs real-text v2) show the **synthetic skip**. The bar chart `02_results_comparison` also shows the synthetic skip (0.863), not real-text v2 (0.883).
 
 **1_slides/** — ready-to-paste slide images
 - `01_skip_architecture.png` / `.svg` / `.pdf` — diagram of AesFA with the two skips and LoRA.
@@ -94,13 +94,13 @@ This matters for the phone. The skip alone needs no OCR or detector, and it stil
 - `02_wide_with_original_and_style.gif` — same, plus the original clip and the painting in each row.
 - `03_hard_clips_A_greatwave_compvii.gif` — hard clips (department store, crêpe menu), M2g vs skip + M2g.
 - `04_hard_clips_B_grandejatte_starrynight.gif` — hard clips (Grande Jatte pizza board, Starry Night opening-hours sign), M2g vs skip + M2g.
-- `05_synth_vs_real.gif`, `06_synth_vs_real_full.gif` — synthetic vs real-text skip (**coming**).
+- `05_synth_vs_real.gif`, `06_synth_vs_real_full.gif` — synthetic vs real-text skip.
 
 **3_videos/** — higher-quality MP4s
 - `01_main_2x2_greatwave_compvii.mp4` — MP4 of GIF 01.
 - `02_hard_clips_all4.mp4` — all 4 hard clips in one video (GIFs 03 + 04).
 - `zoom_<painting>_<clip>.mp4` (4 files) — unlabelled 2×2 zoomed crops: top-left original, top-right AesFA (no repair), bottom-left AesFA + M2g (team), bottom-right AesFA + synthetic skip + M2g.
-- `synth_vs_real.mp4` — **coming**.
+- `synth_vs_real.mp4`.
 
 **4_tables/** — full metric tables, per painting
 - `v1_synthetic_skip_tables.md` — synthetic skip (S0) and first real-text run (S1) vs team M2g; all metrics.
