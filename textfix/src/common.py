@@ -7,7 +7,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 FINAL = os.path.dirname(ROOT)
 VIDEO_DIR = os.path.join(FINAL, 'video', 'Street_View_Outdoor')
 STYLE_DIR = os.path.join(ROOT, 'styles')
-WORK = os.path.join(ROOT, 'work')          # all generated data
+WORK = os.path.abspath(os.environ.get('TEXTFIX_WORK') or os.path.join(ROOT, 'work'))   # all generated data (TEXTFIX_WORK overrides)
 OUT = os.path.join(ROOT, 'results')        # report, figures, videos
 DATASETS = os.path.join(FINAL, 'datasets')
 TT_IMG = os.path.join(FINAL, 'AesFA', 'data', 'Images')
@@ -16,6 +16,26 @@ SEED = 0
 CLIP_LEN = 90          # frames per video clip
 KEY_EVERY = 5          # detection/recognition keyframe interval
 STYLE_SIZE = 256       # AesFA style input (as in the official test config)
+
+
+def device():
+    """cuda if available, else Apple-GPU (mps), else cpu.  TEXTFIX_DEVICE overrides."""
+    import torch
+    d = os.environ.get('TEXTFIX_DEVICE')
+    if d:
+        return d
+    if torch.cuda.is_available():
+        return 'cuda'
+    return 'mps' if torch.backends.mps.is_available() else 'cpu'
+
+
+def sync(dev):
+    """wait for queued GPU work (for timing)."""
+    import torch
+    if dev == 'cuda':
+        torch.cuda.synchronize()
+    elif dev == 'mps':
+        torch.mps.synchronize()
 
 
 def seed_all(seed=SEED):
@@ -67,7 +87,7 @@ def imwrite(p, im, level=1):
 
 
 def frame_path(kind, video, i, style=None):
-    """kind: orig | aesfa_T0 | aesfa_T1"""
+    """kind: orig | aesfa_T0 | aesfa_T1 | aesfa_S0 | aesfa_S1"""
     if style is None:
         return os.path.join(WORK, 'frames', kind, video, '%04d.png' % i)
     return os.path.join(WORK, 'frames', kind, style, video, '%04d.png' % i)

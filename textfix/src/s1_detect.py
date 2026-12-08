@@ -66,11 +66,21 @@ def extract(v, s, e):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--procs', type=int, default=6)
+    ap.add_argument('--rechoose', action='store_true',
+                    help='run keyframe OCR and choose new clips even if work/clips.json exists')
     a = ap.parse_args()
     vs = videos()
-    with Pool(a.procs) as pool:
+    with Pool(a.procs) as pool:     # keyframe OCR (cached): s3b builds its text tracks from it
         for v in pool.imap_unordered(detect_video, vs):
             print('detected', v, flush=True)
+    cj = os.path.join(WORK, 'clips.json')
+    if os.path.exists(cj) and not a.rechoose:
+        # the evaluation clips are fixed (committed clips.json): only extract their frames
+        clips = jload(cj)
+        for v in vs:
+            extract(v, clips[v]['start'], clips[v]['end'])
+            print('extracted', v, clips[v]['start'], clips[v]['end'], flush=True)
+        sys.exit(0)
     clips = {}
     for v in vs:
         info = jload(os.path.join(WORK, 'det_full', v + '.json'))

@@ -234,6 +234,8 @@ def run(v):
 
 
 if __name__ == '__main__':
-    with Pool(3) as p:
+    import argparse
+    ap = argparse.ArgumentParser(); ap.add_argument('--procs', type=int, default=3)
+    with Pool(ap.parse_args().procs) as p:
         for r in p.imap_unordered(run, videos()):
             print('tracks', r, flush=True)
