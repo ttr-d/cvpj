@@ -1,4 +1,4 @@
-# LidarStylize: milestones 1–2
+# LidarStylize: milestones 1–4
 
 A starter iPhone app for porting `textfix` to real time. It shows the camera image and LiDAR depth, and
 **reprojects the previous frame into the current one using depth plus the camera pose**. That replaces RAFT
@@ -57,6 +57,92 @@ RGB image in / RGB image out at the camera's 4:3 aspect ratio. Xcode picks up ev
   often, but the app never stalls.
 - The readout shows `ms/frame` (model time) and `stylized fps`. The target is 30 fps, about 33 ms.
 
+## Text repair (M2g)
+
+Step 2 of the release pipeline (**AesFA → M2g → temporal**). AesFA at 288×384 turns text into unreadable texture;
+M2g puts it back from the full-resolution camera image. It runs at the working resolution, 960×720, so text comes
+out sharper than the stylised image around it.
+
+Per stylised frame (`TextRepair.swift`, on its own queue, overlapping the next AesFA run):
+1. Upsample the AesFA output to 960×720.
+2. For each tracked text box:
+   - **gate α** from the box's readability `r` (`M2g.Gate`, per box id);
+   - **stroke mask** from the original frame's lightness inside the box (Otsu or adaptive threshold, then cleanup);
+   - **M2g:** `L = Gauss(L_styl, σ) + k·(L_orig − Gauss(L_orig, σ))` inside the feathered mask, blended by α. Colour (a, b) is kept.
+
+Text boxes (`TextTracker.swift`, a background queue, whenever the previous run has finished):
+- **Vision** (`VNRecognizeTextRequest`, accurate) reads the original frame, and then the stylised one.
+  `r = 1 − NED(stylised text, original text)`: low when the style made the text unreadable, which turns the gate on.
+- **3D anchoring** replaces `s3b_tracks.propagate`. A new box's corners are lifted onto a plane fitted to the LiDAR
+  depth inside it, then projected into every later frame with that frame's pose. Boxes stay put between OCR runs
+  and keep their id, so each id keeps its own gate state.
+
+The phone is held upright but the camera image is landscape, so text runs vertically in it. Vision is told the
+orientation (`.right`), and M2g works on an upright view of the frame, so text heights mean what they did in Python.
+
+**Checks on the Mac:**
+```bash
+ios/tools/.venv/bin/python ios/tools/check_m2g.py
+```
+This runs `M2g.swift` on `textfix/release/test_vectors` (4 frames, 3 signs, Great Wave). The stroke masks are
+identical to `strokes.stroke_mask`, and the output is within 1 level of `common/m2g_<t>.png`. Also checked once
+(not in a script):
+- Vision on a test frame rotated the way the camera delivers it: it reads all three signs, and the boxes land on the
+  right text.
+- The rotated view: M2g still within 1 level.
+- Lifting onto a tilted depth plane: corners on the plane, reprojecting to the same pixels.
+
+**Differences from the Python reference, on purpose:**
+- `L_orig` comes from the camera's luma (Y) plane, treated as a grey level. That avoids copying the RGB image back
+  from the GPU. It is exact for grey pixels and close for coloured ones.
+- Pixels outside the feathered mask are left as they are (Python converted the whole crop to Lab and back,
+  which can move them by 1 level).
+- `r` comes from Apple's OCR, not the research OCR, so the gate may switch at slightly different points.
+- Vision detects the language itself (`automaticallyDetectsLanguage`). With its English-only default, Korean lines
+  were not found at all, and "#원경" was read as "#÷Z".
+- The NED behind `r` compares letters and digits of any script. `common.norm_text` keeps only a–z and 0–9, which
+  turns Korean text into an empty string, so it always scored as perfectly readable and the gate never repaired it.
+  English text gives the same NED as in Python.
+
+**On the phone:** **Text fix** switches the repair off and on, to compare. **Boxes** draws the tracked boxes:
+
+| Outline | Meaning |
+|---|---|
+| green | repaired |
+| yellow | gate off: the stylised text already reads like the original |
+| red | no usable stroke mask (too few or too many stroke pixels) |
+| white | repair switched off |
+
+The readout adds `text … ms` (M2g time per frame) and an `OCR …` line (time per run, boxes found, boxes without
+depth, tracks, mean r).
+
+The Debug build uses `-O` (project setting `SWIFT_OPTIMIZATION_LEVEL`). M2g is plain Swift loops, and on the Mac
+`-Onone` made them several times slower.
+
+## Temporal step: Lai
+
+Step 3 of the release pipeline, after the text repair. It uses DCT's trained network
+(`textfix/release/models/transformnet.pth`, the same weights as `lai_step_360x640.pt`). It runs at the camera's 4:3
+shape instead of 16:9, because the network is fully convolutional.
+
+```bash
+ios/tools/.venv/bin/python ios/tools/export_lai.py --check-vectors   # optional: compare with test_vectors
+ios/tools/.venv/bin/python ios/tools/export_lai.py                   # -> Models/Lai_720x960.mlpackage
+```
+
+- **Low-resolution mode is inside the model.** Lai runs at 360×480 on `p_low` (P'_t averaged 2×2) and the half-size
+  camera frame. Only its correction is upsampled: `O_t = P'_t + upsample(o_low − p_low)`. The repaired text keeps its
+  full-resolution detail.
+- **State:** `o_low`, `i_low`, `h`, `c` come out of each prediction and go straight back in as the next frame's
+  inputs (all float32, no conversion).
+- **First frame:** output = P'_t, `o_prev = p_low`, state = 0. That also happens after a style change and after a
+  gap of more than a second.
+- **Checks:**
+  - The same wrapper at 720×1280 is within 1 level of `test_vectors/great_wave_lai_360x640/final_<t>.png`.
+  - At 720×960, Core ML is within 1 level of PyTorch over 6 chained frames.
+- **On the phone:** the menu next to the toggles picks **Lai ANE** (default), **Lai GPU** or **No Lai**. On the
+  Neural Engine, Lai can run while AesFA uses the GPU. The readout shows `Lai … ms/frame`.
+
 ## What you'll see
 
 | Tab | Shows | What to check |
@@ -82,6 +168,10 @@ The *Smoothed depth* toggle switches to ARKit's time-smoothed depth (`smoothedSc
 | `Shaders.metal` → `ycbcrToRGB` | Camera YCbCr → RGB at half resolution | `imread` of the frame PNGs |
 | `Shaders.metal` → `reproject` | Lift pixel with depth → move into previous camera → project; depth occlusion test | `s3a_flow.warp`, `s3a_flow.occlusion` |
 | `Shaders.metal` → `displayFragment` | Debug views | `s3b_tracks.visualize` |
+| `Stylizer.swift` | AesFA on Core ML, off the render loop | `s2_stylize.py` |
+| `M2g.swift` | Stroke mask, M2g repair, gate, NED | `strokes.py`, `methods.m2`, `methods.Gate`, `common.ned` |
+| `TextTracker.swift` | Vision OCR, readability r, boxes anchored in 3D | `s1_detect.py`, `s3b_tracks.py` |
+| `TextRepair.swift` | Per-frame text repair, box outlines | `reference_pipeline.repair` |
 | `AppState.swift`, `ContentView.swift` | UI | — |
 
 The math, written out in `reproject`:
@@ -116,15 +206,10 @@ Per frame: **AesFA → M2g → Lai**, in that order.
    Check correctness against `test_vectors/` with the **default** 720×1280 export first, since the expected
    outputs were made at that size.
 2. ~~**Stylize**~~: done (see "Style models" above): 288×384 on the GPU, ~30 fps.
-3. **Text boxes:**
-   - Detect with Vision's `VNRecognizeTextRequest` every few frames.
-   - Keep box ids stable using this app's depth reprojection: fit a plane to the depth inside a box, lift its
-     4 corners to world points, and project them each frame. This replaces `s3b_tracks.propagate`.
-   - The gate needs one state per box id.
-4. **M2g repair:** port `strokes.stroke_mask` and `methods.m2` / `Gate` to Swift + Metal, with the per-style
-   parameters from `textfix/release/params.json`.
-5. **Temporal step:** Lai (`lai_step_360x480`, with ConvLSTM state `h, c` carried between frames; on the first
-   frame, set the state to zero and skip the network).
-   Alternative: **T2**, using this app's reprojection as the flow. `errTex.r` is already `err / 255` from
-   `methods.t2_alpha`, so `a = 0.6 · exp(−255 · err / 8)`, with `a = 0` where occluded.
+3. ~~**Text boxes**~~ and 4. ~~**M2g repair**~~: done (see "Text repair" above). Still to measure on the phone:
+   M2g ms per frame, OCR time, and how well boxes stay on the text while moving.
+5. **Temporal step:** Lai is done (see "Temporal step: Lai" above). Still to do:
+   - **T2**, using this app's reprojection as the flow. `errTex.r` is already `err / 255` from `methods.t2_alpha`,
+     so `a = 0.6 · exp(−255 · err / 8)`, with `a = 0` where occluded.
+   - **Per-frame reprojection** of the newest output, so motion looks smooth at 60 fps even when the model runs slower.
    The release README asks to keep both and compare them on the device.

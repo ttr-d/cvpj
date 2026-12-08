@@ -37,6 +37,7 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
     private let modelInputPipeline: MTLComputePipelineState
     private let displayPipeline: MTLRenderPipelineState
     private let stylizer = Stylizer()
+    private let textRepair = TextRepair()
     private var textureCache: CVMetalTextureCache?
     private let session = ARSession()
     private let state: AppState
@@ -185,6 +186,9 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
         }
         var styleInput: CVPixelBuffer?
         var styleInputRef: CVMetalTexture?
+        var textJob: TextJob?
+        var iLow: CVPixelBuffer?
+        var iLowRef: CVMetalTexture?
         if stylizeThisFrame, let buffer = stylizer.reserveInput() {
             if let ref = makeTexture(buffer, .bgra8Unorm, plane: 0, writable: true),
                let target = CVMetalTextureGetTexture(ref),
@@ -193,9 +197,32 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
                 enc.setTexture(curRGB, index: 0)
                 enc.setTexture(target, index: 1)
                 dispatch(enc, modelInputPipeline, target.width, target.height)
+                // Lai also needs this camera frame at half size. The same kernel resizes: at exactly half,
+                // its bilinear sample at each output pixel centre is the 2×2 average (= the spec's area resize).
+                if state.temporal != .off, let low = textRepair.makeLowBuffer(width: width / 2, height: height / 2),
+                   let lowRef = makeTexture(low, .bgra8Unorm, plane: 0, writable: true),
+                   let lowTex = CVMetalTextureGetTexture(lowRef) {
+                    enc.setTexture(lowTex, index: 1)
+                    dispatch(enc, modelInputPipeline, lowTex.width, lowTex.height)
+                    iLow = low
+                    iLowRef = lowRef
+                }
                 enc.endEncoding()
                 styleInput = buffer
                 styleInputRef = ref
+                // Everything the text repair needs from this exact frame (see TextRepair.swift).
+                let geometry = FrameGeometry(pose: pose, k: k, size: SIMD2(Float(width), Float(height)))
+                if let luma = textRepair.copyLuma(image) {
+                    textJob = TextJob(luma: luma,
+                                      depth: DepthCopy(depth: depthData.depthMap, confidence: confidenceMap),
+                                      geometry: geometry,
+                                      boxes: textRepair.tracker.project(into: geometry),
+                                      style: state.style,
+                                      repair: state.textRepair,
+                                      showBoxes: state.showBoxes,
+                                      iLow: iLow,
+                                      temporal: state.temporal)
+                }
             } else {
                 stylizer.cancel()
             }
@@ -226,10 +253,12 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
             enc.endEncoding()
         }
 
-        // 3. Draw. The Style view shows the newest finished model output (camera until the first one arrives).
+        // 3. Draw. The Style view shows the newest text-repaired frame, else the newest model output
+        //    (camera until the first one arrives).
         var styleBuffer: CVPixelBuffer?
         var styleRef: CVMetalTexture?
-        if state.mode == .stylized, let buffer = stylizer.latest(), let ref = makeTexture(buffer, .bgra8Unorm, plane: 0) {
+        if state.mode == .stylized, let raw = stylizer.latest(),
+           let buffer = Optional(textRepair.latest() ?? raw), let ref = makeTexture(buffer, .bgra8Unorm, plane: 0) {
             styleBuffer = buffer
             styleRef = ref
         }
@@ -265,21 +294,23 @@ final class Renderer: NSObject, MTKViewDelegate, ARSessionDelegate {
         cmd.present(drawable)
 
         // Textures made from pixel buffers must outlive the GPU work that uses them.
-        let keepAlive: [Any?] = [yRef, cRef, dRef, qRef, styleInputRef, styleBuffer, styleRef]
+        let keepAlive: [Any?] = [yRef, cRef, dRef, qRef, styleInputRef, styleBuffer, styleRef, iLowRef]
         let report = frameCount % 15 == 0
         let tracking = Self.describe(frame.camera.trackingState)
         let depthSize = "\(dTex.width)×\(dTex.height)"
         let stylizer = self.stylizer
+        let textRepair = self.textRepair
         let showStyleStatus = state.mode == .stylized
         cmd.addCompletedHandler { [weak self] _ in
             _ = keepAlive
             if let styleInput {
-                stylizer.run(styleInput)   // the GPU has finished writing it
+                // The GPU has finished writing it. Each output then goes on to the text repair.
+                stylizer.run(styleInput, then: textJob.map { job in { textRepair.submit(styled: $0, job: job) } })
             }
             if report {
                 var line = "tracking \(tracking) · depth \(depthSize)"
                 if showStyleStatus {
-                    line += "\n" + stylizer.statusLine
+                    line += "\n" + stylizer.statusLine + "\n" + textRepair.statusLine
                 }
                 if didWarp {
                     // stats: [0] Σ err with warp, [1] # unoccluded, [2] Σ err without warp, [3] # sampled (0–255 scale)

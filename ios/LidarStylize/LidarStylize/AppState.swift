@@ -30,6 +30,12 @@ final class AppState: ObservableObject {
     @Published var mode: ViewMode = .stylized
     @Published var useSmoothedDepth = false
     @Published var hud = "Starting AR session…"
+    /// M2g text repair on the stylised image (off = plain AesFA, to compare).
+    @Published var textRepair = true
+    /// Outline the tracked text boxes: green repaired, yellow gate off, red no stroke mask, white repair off.
+    @Published var showBoxes = true
+    /// Temporal step after the text repair: the Lai network on the GPU or the Neural Engine, or none.
+    @Published var temporal: TemporalChoice = .laiANE
     @Published var fatalMessage: String?
 
     /// Styles whose Core ML model is in the app bundle (ios/tools/export_coreml.py).
@@ -42,12 +48,30 @@ final class AppState: ObservableObject {
     static let preferredStyles = ["great_wave_288x384", "great_wave"]
 
     init() {
-        styles = Stylizer.availableStyles().keys.sorted()
+        // Per style, smallest (fastest) size first.
+        styles = Stylizer.availableStyles().keys.sorted { a, b in
+            let (sa, pa) = Self.split(a), (sb, pb) = Self.split(b)
+            return sa != sb ? sa < sb : pa < pb
+        }
         style = Self.preferredStyles.first(where: styles.contains) ?? styles.first ?? ""
     }
 
-    /// "great_wave_288x384" -> "Great Wave 288x384"
+    /// Models exported without --tag-size are the full 720x960 ones.
+    static let untaggedSize = "720x960"
+
+    /// "great_wave_288x384" -> ("great_wave", 288·384 pixels); "great_wave" -> ("great_wave", 720·960).
+    static func split(_ style: String) -> (name: String, pixels: Int) {
+        if let r = style.range(of: #"_(\d+)x(\d+)$"#, options: .regularExpression) {
+            let dims = style[r].dropFirst().split(separator: "x").compactMap { Int($0) }
+            return (String(style[..<r.lowerBound]), dims.reduce(1, *))
+        }
+        return (style, 720 * 960)
+    }
+
+    /// "great_wave_288x384" -> "Great Wave 288x384"; "great_wave" -> "Great Wave 720x960 (slow)"
     static func displayName(_ style: String) -> String {
-        style.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        let (name, _) = split(style)
+        let words = name.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        return name == style ? words + " " + untaggedSize + " (slow)" : words + " " + style.dropFirst(name.count + 1)
     }
 }

@@ -139,7 +139,8 @@ final class Stylizer {
     }
 
     /// Runs the model on `input` (already written by the GPU). Clears the busy flag when done.
-    func run(_ input: CVPixelBuffer) {
+    /// `then` gets each successful output, on the stylizer's queue (the text repair hooks in here).
+    func run(_ input: CVPixelBuffer, then: ((CVPixelBuffer) -> Void)? = nil) {
         queue.async { [weak self] in
             guard let self else { return }
             self.lock.lock()
@@ -190,6 +191,7 @@ final class Stylizer {
             if let failure { self.status = failure }
             self.busy = false
             self.lock.unlock()
+            if let output { then?(output) }
         }
     }
 
