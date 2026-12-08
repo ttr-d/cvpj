@@ -95,12 +95,15 @@ This matters for the phone. The skip alone needs no OCR or detector, and it stil
 - `03_hard_clips_A_greatwave_compvii.gif` — hard clips (department store, crêpe menu), M2g vs skip + M2g.
 - `04_hard_clips_B_grandejatte_starrynight.gif` — hard clips (Grande Jatte pizza board, Starry Night opening-hours sign), M2g vs skip + M2g.
 - `05_synth_vs_real.gif`, `06_synth_vs_real_full.gif` — synthetic vs real-text skip.
+- `07_lai_main.gif` — the team's Lai temporal network (360×640, after M2g) applied on top: AesFA + M2g + Lai vs AesFA + skip + M2g + Lai, Great Wave and Composition VII (Video_142), with OCR scores.
+- `08_lai_hard.gif` — same Lai comparison on the hard clips (Great Wave department store, Composition VII crêpe menu).
 
 **3_videos/** — higher-quality MP4s
 - `01_main_2x2_greatwave_compvii.mp4` — MP4 of GIF 01.
 - `02_hard_clips_all4.mp4` — all 4 hard clips in one video (GIFs 03 + 04).
 - `zoom_<painting>_<clip>.mp4` (4 files) — unlabelled 2×2 zoomed crops: top-left original, top-right AesFA (no repair), bottom-left AesFA + M2g (team), bottom-right AesFA + synthetic skip + M2g.
 - `synth_vs_real.mp4`.
+- `lai_all.mp4` — all 4 Lai comparison rows (GIFs 07 + 08) in one video, 640×360 panels.
 
 **4_tables/** — full metric tables, per painting
 - `v1_synthetic_skip_tables.md` — synthetic skip (S0) and first real-text run (S1) vs team M2g; all metrics.

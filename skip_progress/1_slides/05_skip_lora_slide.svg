@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L9.5,5 L0,9.5" fill="none" stroke="#8A94A3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L9.5,5 L0,9.5" fill="none" stroke="#0E6E6B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text { font-family: Inter, "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #13233A; }
+      .label { font-size: 20px; font-weight: 700; letter-spacing: 3.5px; fill: #0E6E6B; }
+      .title { font-size: 54px; font-weight: 700; letter-spacing: -0.5px; }
+      .body  { font-size: 27px; font-weight: 400; }
+      .hl    { fill: #0E6E6B; font-weight: 600; }
+      .b     { font-weight: 700; }
+      .box   { fill: #FFFFFF; stroke: #44526A; stroke-width: 1.6; }
+      .boxt  { font-size: 25px; font-weight: 500; text-anchor: middle; }
+      .frz   { font-size: 17px; fill: #8A94A3; text-anchor: middle; letter-spacing: 0.5px; }
+      .tbox  { fill: #0E6E6B; }
+      .tt    { font-size: 24px; font-weight: 700; fill: #FFFFFF; text-anchor: middle; }
+      .tp    { font-size: 19px; font-weight: 700; fill: #FFFFFF; text-anchor: middle; }
+      .arr   { stroke: #8A94A3; stroke-width: 1.8; fill: none; }
+      .tarr  { stroke: #0E6E6B; stroke-width: 2.2; fill: none; stroke-linejoin: round; }
+    </style>
+  </defs>
+  <rect width="1600" height="900" fill="#FFFFFF"/>
+
+  <text class="label" x="110" y="128">OUR ADDITION</text>
+  <text class="title" x="110" y="200">Let fine strokes skip AesFA’s bottleneck</text>
+  <text class="body" x="110" y="262">AesFA processes images at <tspan class="hl">low resolution</tspan> inside, so thin letter strokes are lost.</text>
+
+  <!-- skip-connection bridge -->
+  <rect class="tbox" x="540" y="340" width="300" height="64" rx="14"/>
+  <text class="tt" x="690" y="381">① Skip connections</text>
+  <path class="tarr" d="M490,460 L490,372 L538,372" marker-end="url(#at)"/>
+  <path class="tarr" d="M842,372 L890,372 L890,458" marker-end="url(#at)"/>
+
+  <!-- pipeline row -->
+  <rect class="box" x="110" y="460" width="170" height="110" rx="14"/>
+  <text class="boxt" x="195" y="524">Camera</text>
+
+  <rect class="box" x="360" y="460" width="260" height="110" rx="14"/>
+  <text class="boxt" x="490" y="506">AesFA encoder</text>
+  <text class="frz" x="490" y="534">❄︎ frozen</text>
+
+  <rect class="box" x="760" y="460" width="260" height="110" rx="14"/>
+  <text class="boxt" x="890" y="506">AesFA decoder</text>
+  <text class="frz" x="890" y="534">❄︎ frozen</text>
+
+  <rect class="box" x="1100" y="460" width="170" height="110" rx="14"/>
+  <text class="boxt" x="1185" y="524">Screen</text>
+
+  <line class="arr" x1="284" y1="515" x2="354" y2="515" marker-end="url(#ag)"/>
+  <line class="arr" x1="624" y1="515" x2="754" y2="515" marker-end="url(#ag)"/>
+  <line class="arr" x1="1024" y1="515" x2="1094" y2="515" marker-end="url(#ag)"/>
+
+  <!-- LoRA pill on decoder -->
+  <rect class="tbox" x="795" y="550" width="190" height="40" rx="20" stroke="#FFFFFF" stroke-width="3"/>
+  <text class="tp" x="890" y="577">② LoRA adapters</text>
+
+  <text class="body" x="110" y="690">We keep AesFA <tspan class="b">frozen</tspan> and train only two skip connections and small LoRA adapters: <tspan class="hl">245k parameters</tspan>.</text>
+  <text class="body" x="110" y="752">Text readability rises from <tspan class="hl">0.81 to 0.86</tspan> with the same text restoration,</text>
+  <text class="body" x="110" y="792">and the skip alone needs no text detector.</text>
+</svg>
