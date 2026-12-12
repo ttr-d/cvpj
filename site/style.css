@@ -289,3 +289,6 @@ button:focus-visible,select:focus-visible,input:focus-visible+*,a:focus-visible{
 .flow .c1{background:#D3E2D8}.flow .c2{background:#DEDCF2}.flow .c3{background:#F1DFD8}
 .flow .ar{align-self:center;padding:0 6px;font-style:normal;font-weight:700;color:var(--ink)}
 @media (max-width:900px){.flow{flex-direction:column;gap:4px}.flow .ar{transform:rotate(90deg);align-self:center}}
+/* text spans the full width of the page column */
+.lead,.prose,.ftr-note,.clips figcaption,.clip-wide figcaption{max-width:none}
+.clip-wide{max-width:none}
