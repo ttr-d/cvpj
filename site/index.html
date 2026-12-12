@@ -260,8 +260,26 @@
 <section id="phone">
   <div class="wrap">
     <p class="eyebrow">06 · On the iPhone</p>
-    <h2>Live on the phone</h2>
-    <p class="lead">The full pipeline running on an iPhone 16 Pro Max, recorded from the screen, with stabilisation off and on. Watch the walls.</p>
+    <h2>Live on iPhone</h2>
+    <p class="lead">The whole pipeline runs live on an iPhone 17 Pro, with the LiDAR scanner taking the place of optical flow.</p>
+
+    <h3 class="sub">The method</h3>
+    <p class="prose">Style transfer has two problems on street video. The brush texture breaks up the letters, so signs can no longer be read. And each frame is styled on its own, so the texture flickers when the camera moves. Our method keeps the style network as it is and adds two steps after it, one for each problem.</p>
+    <div class="flow" role="list" aria-label="The pipeline on the phone">
+      <div class="st" role="listitem"><b>Camera and LiDAR</b><span>ARKit gives the image, a depth map and the camera pose</span></div>
+      <i class="ar" aria-hidden="true">→</i>
+      <div class="st c1" role="listitem"><b>AesFA</b><span>Style network with one painting built in, on the GPU</span></div>
+      <i class="ar" aria-hidden="true">→</i>
+      <div class="st c2" role="listitem"><b>Text restoration (M2g)</b><span>Vision OCR finds text, LiDAR keeps the boxes on it, M2g puts the strokes back</span></div>
+      <i class="ar" aria-hidden="true">→</i>
+      <div class="st c3" role="listitem"><b>FTR (Lai network)</b><span>Removes flicker using the previous output, on the Neural Engine</span></div>
+      <i class="ar" aria-hidden="true">→</i>
+      <div class="st" role="listitem"><b>Output</b><span>On the screen, or written to a video file</span></div>
+    </div>
+    <p class="prose">The app is written in Swift with ARKit, Metal, Core ML and Vision. AesFA runs at 288×384 and takes 29 ms per frame on the GPU. Vision OCR runs in the background every 0.3 to 1.5 s. Each box it finds is lifted into 3D with the LiDAR depth and then moved with the camera pose, so it stays on the sign between OCR runs. M2g works at 960×720 and copies the fine detail of the letter strokes from the camera image into the styled frame, in lightness only, so the colours stay the painting's. It only turns on for boxes where OCR reads the styled text worse than the camera text. FTR then removes flicker without any optical flow at run time, running at half resolution on the Neural Engine while AesFA uses the GPU. With everything on, the app shows about 16 frames per second.</p>
+
+    <h3 class="sub">Recorded from the screen</h3>
+    <p class="prose">These two screen recordings were made on an iPhone 16 Pro Max, with FTR off and on. Watch the walls.</p>
     <div class="phones">
     <figure><div class="phone"><video class="sync-a" src="assets/vid/phone_stab_off.mp4" poster="assets/vid/phone_stab_off.jpg" muted loop playsinline preload="auto" aria-label="Phone recording, stabilisation off"></video></div><figcaption>Stabilisation <b>off</b></figcaption></figure>
     <figure><div class="phone"><video class="sync-a" src="assets/vid/phone_stab_on.mp4" poster="assets/vid/phone_stab_on.jpg" muted loop playsinline preload="auto" aria-label="Phone recording, stabilisation on"></video></div><figcaption>Stabilisation <b>on</b></figcaption></figure>
@@ -279,27 +297,15 @@
     <h3 class="sub">Where the time goes</h3>
     <p>Per-stage time from the app's on-screen readout. Bars show the range over the recording.</p>
     <div id="timeChart" class="timeline" role="img" aria-label="Per-stage timing ranges in milliseconds"></div>
-    <div class="two">
-      <div>
-        <h3>How it runs</h3>
-        <ul class="ticks">
-          <li><b>Style transfer</b> runs as Core ML on the GPU, at 288 × 384.</li>
-          <li><b>Text restoration</b> runs at 960 × 720, so letters come out sharper than the painting around them.</li>
-          <li><b>OCR</b> (Apple Vision) is slow, 0.55–0.87 s, so it runs in the background. LiDAR depth and the camera pose keep each text box pinned to its sign between OCR runs.</li>
-          <li><b>Stabilisation</b> runs on the Neural Engine, in parallel with the GPU work.</li>
-        </ul>
-      </div>
-      <div>
-        <h3>Frame rate</h3>
-        <table class="tbl">
-          <tbody>
-            <tr><td>Full pipeline</td><td><b>15–16 fps</b></td></tr>
-            <tr><td>Without stabilisation</td><td>18–19 fps</td></tr>
-            <tr><td>Style transfer alone, iPhone 17 Pro</td><td>29 ms (~30 fps)</td></tr>
-          </tbody>
-        </table>
-        <p class="fine">The skip model also runs on the phone. What it can and cannot do there is shown at the end of this section.</p>
-      </div>
+    <div class="prose">
+      <table class="tbl">
+        <tbody>
+          <tr><td>Full pipeline</td><td><b>15–16 fps</b></td></tr>
+          <tr><td>Without stabilisation</td><td>18–19 fps</td></tr>
+          <tr><td>Style transfer alone, iPhone 17 Pro</td><td>29 ms (~30 fps)</td></tr>
+        </tbody>
+      </table>
+      <p class="fine">The skip model also runs on the phone. What it can and cannot do there is shown at the end of this section.</p>
     </div>
 
     <h3 class="sub">Text in any direction</h3>
