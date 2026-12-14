@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="baselines.css">
 </head>
 <body>
 
@@ -15,6 +16,7 @@
   <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"></span>Group 47</a>
   <nav aria-label="Sections">
     <a href="#problem">Problem</a>
+    <a href="#baselines">Baselines</a>
     <a href="#method">Method</a>
     <a href="#text">Text</a>
     <a href="#stable">Stability</a>
@@ -68,9 +70,79 @@
   </div>
 </section>
 
+<!-- ============ BASELINES (Sam): do existing models keep the text? ============ -->
+<section id="baselines" class="wrap">
+  <p class="eyebrow">02 · Baselines</p>
+  <h2>Do existing models keep the text?</h2>
+  <p class="lead">Before building our pipeline, we ran 14 public style-transfer models on the same street signs. The fast ones erase the text. The ones that keep it barely change the style, or take seconds per frame.</p>
+  <p class="fine bl-scope">Scores in this section are <span class="m">text accuracy = 1 − CER</span> (character error rate) on Chinese signs from one rendered street scene, not the DSText readability used in the rest of this page, so the two do not compare directly. The setup is at the end of this section.</p>
+
+  <h3 class="sub">One sign, five image models</h3>
+  <p>Drag the divider to compare the photo with each model's output. A green dot marks a model that runs in real time.</p>
+  <div class="bl-ui">
+    <div class="bl-wipe" id="blWipe">
+      <img src="assets/baselines/crop_original.jpg" alt="The original sign photo">
+      <div class="bl-r"><img id="blAfter" alt=""></div>
+      <div class="bl-bar" aria-hidden="true"><span></span></div>
+      <input type="range" id="blSlide" min="0" max="100" value="50" aria-label="Divider position">
+      <span class="bl-tag tl">Photo</span><span class="bl-tag tr" id="blTagR"></span>
+    </div>
+    <div>
+      <p class="bl-lab">Model</p>
+      <div class="bl-list" id="blModels" role="group" aria-label="Model"></div>
+      <p class="bl-lab">Style</p>
+      <div class="seg small" id="blStyles" role="group" aria-label="Style"></div>
+      <p class="fine" id="blReadout"></p>
+    </div>
+  </div>
+
+  <h3 class="sub">More style means less text, and readable models are slow</h3>
+  <p>Each dot is one image model, averaged over 24 views and seven styles that are hard on text. Only Magenta and AesFA fit the 50 ms per frame that a live camera allows, and both lose much of the text. The models near the top barely restyle the image, or need seconds per image.</p>
+  <div class="bl-card">
+    <div class="bl-charts">
+      <figure><h4>Text accuracy vs style strength</h4><svg class="bl-svg" id="blChartA" role="img" aria-label="Scatter of text accuracy against style strength for nine image models"></svg></figure>
+      <figure><h4>Text accuracy vs time per image</h4><svg class="bl-svg" id="blChartB" role="img" aria-label="Scatter of text accuracy against seconds per image, log scale, for nine image models"></svg></figure>
+    </div>
+    <div class="legend"><span><i class="bl-dot rt"></i>real time (50 ms or less)</span><span><i class="bl-dot slow"></i>slower</span><span><i class="bl-dot photo"></i>unstylised photo</span></div>
+  </div>
+  <p class="fine">Text accuracy is 1 − CER: RapidOCR reads the whole frame and we match what it reads to the true sign lines. Style strength is how much closer the output is to the style image than the photo was, in CLIP space. Time is per image on one RTX 5080. *TeleStyleV2 is our own reproduction, which came out blurry; it is likely below the official model.</p>
+
+  <h3 class="sub">Video models</h3>
+  <p>The same 81-frame clip through six video models. The label on each tile is its text accuracy for this style.</p>
+  <div class="seg small" id="blVStyles" role="group" aria-label="Video style"></div>
+  <figure class="vid-card bl-vid">
+    <video id="blVid" src="assets/baselines/compare_pink_zigzag.mp4" poster="assets/baselines/compare_pink_zigzag.jpg" muted loop playsinline controls preload="none" aria-label="The same street clip through six video models, each tile labelled with its text accuracy"></video>
+  </figure>
+  <div class="bl-table">
+    <table class="tbl">
+      <thead><tr><th>Video model</th><th>Text ↑</th><th>Style ↑</th><th>Flicker</th><th>Per frame</th><th class="why">What goes wrong</th></tr></thead>
+      <tbody id="blVRows"></tbody>
+    </table>
+  </div>
+  <p class="fine">Averages over 7 styles. Flicker is the share of neighbouring frame pairs whose OCR reading changes; it only means something next to accuracy, since text that is never readable never changes. Ditto, Bernini-R and SVEET take a one-line style description instead of the style image, so their style score runs low.</p>
+
+  <h3 class="sub">What this means for our pipeline</h3>
+  <div class="stats bl-stats" id="blStats"></div>
+  <p class="bl-callout">A live camera needs a fast model, and today's fast models break the text. So we keep AesFA, the more readable of the two real-time models, and add text repair to it (<a href="#method">Section 03</a>).</p>
+
+  <h3 class="sub">How we measured</h3>
+  <div class="two bl-how">
+    <div>
+      <p><b>Data.</b> 24 views of one street scene with Chinese signs (TextNeRF scene 0000, 1280×720, 3 sign lines each), and an 81-frame clip rendered along a smooth camera path (832×480, 16 fps). The clip is rendered, not filmed.</p>
+      <p><b>Styles.</b> Seven styles that are hard on text: black zigzag, colourful zigzag, red texture, bricks, pink zigzag, Theo van Doesburg and a piano-keyboard sketch. A gentle eighth style, La forma, is a control and is left out of the averages.</p>
+      <p><b>Limits.</b> One scene and one rendered clip, with Chinese text only. CLIP style gain is a rough proxy for style and favours models that see the style image. Times are from a desktop GPU; a phone is slower still.</p>
+    </div>
+    <div>
+      <p><b>Image models (9).</b> <a href="https://arxiv.org/abs/1705.06830">Magenta</a>, <a href="https://arxiv.org/abs/2312.05928">AesFA</a>, <a href="https://github.com/Chernobyllight/SaMam">SaMam</a>, <a href="https://github.com/iiiiiiiword/StyleGallery">StyleGallery</a>, <a href="https://huggingface.co/black-forest-labs/FLUX.2-klein-9B">FLUX.2 klein</a>, <a href="https://docs.comfy.org/tutorials/image/qwen/qwen-image-2-1">Qwen-Image-2.1</a>, <a href="https://github.com/Tele-AI/TeleStyleV2">TeleStyleV2</a>, and its base models <a href="https://huggingface.co/Qwen/Qwen-Image-Edit-2511">Qwen-Image-Edit-2511</a> and <a href="https://huggingface.co/Qwen/Qwen-Image-Edit-2509">2509</a> (QIE) without the style LoRA.</p>
+      <p><b>Video models (6).</b> <a href="https://github.com/EzioBy/Ditto">Ditto</a>, <a href="https://github.com/YujiaHu1109/SVEET">SVEET</a>, <a href="https://github.com/Tele-AI/TeleStyle">TeleStyle-Video</a>, <a href="https://github.com/bytedance/Bernini">Bernini-R</a>, <a href="https://github.com/KwaiVGI/StyleMaster">StyleMaster</a>, and Magenta run frame by frame, so 14 models in all.</p>
+      <p><b>Settings.</b> Seed 42 and each repository's default settings; diffusion models use their published quantised, few-step versions. Prompts never mention text, letters or signs. Style strength uses <a href="https://arxiv.org/abs/2103.00020">CLIP</a>.</p>
+    </div>
+  </div>
+</section>
+
 <!-- ============ METHOD ============ -->
 <section id="method" class="wrap">
-  <p class="eyebrow">02 · Method</p>
+  <p class="eyebrow">03 · Method</p>
   <h2>Three stages</h2>
   <p class="lead">Every camera frame goes through the same chain. Click a stage to see how it works.</p>
 
@@ -132,7 +204,7 @@
 <!-- ============ TEXT RESULTS ============ -->
 <section id="text" class="band">
   <div class="wrap">
-    <p class="eyebrow">03 · Readable text</p>
+    <p class="eyebrow">04 · Readable text</p>
     <h2>Compare any two versions</h2>
     <p class="lead">Drag the divider. All four versions play in sync on the same street clip.</p>
 
@@ -192,7 +264,7 @@
 
 <!-- ============ STABILITY ============ -->
 <section id="stable" class="wrap">
-  <p class="eyebrow">04 · Stable video</p>
+  <p class="eyebrow">05 · Stable video</p>
   <h2>Less shimmer, same letters</h2>
   <p class="lead">The same street clip in The Scream's style, with text restoration only and with FTR added. Switch to the change view to see where the flicker is.</p>
 
@@ -236,7 +308,7 @@
 <!-- ============ GALLERY ============ -->
 <section id="gallery" class="band">
   <div class="wrap">
-    <p class="eyebrow">05 · Gallery</p>
+    <p class="eyebrow">06 · Gallery</p>
     <h2>More streets, more paintings</h2>
     <p class="lead">Rendered offline on DSText street clips. Each label carries the clip's OCR readability score.</p>
     <div class="gallery">
@@ -259,7 +331,7 @@
 <!-- ============ PHONE ============ -->
 <section id="phone">
   <div class="wrap">
-    <p class="eyebrow">06 · On the iPhone</p>
+    <p class="eyebrow">07 · On the iPhone</p>
     <h2>Live on iPhone</h2>
     <p class="lead">The whole pipeline runs live on an iPhone 17 Pro, with the LiDAR scanner taking the place of optical flow.</p>
 
@@ -389,7 +461,7 @@
 <!-- ============ LIMITATIONS ============ -->
 <section id="limits" class="band">
   <div class="wrap">
-    <p class="eyebrow">07 · Limitations</p>
+    <p class="eyebrow">08 · Limitations</p>
     <h2>Limitations and next steps</h2>
     <div class="prose">
       <p>Small text on a busy painting is still hard. When letter strokes are as thin as the brush texture, a step after the style network cannot tell them apart. Every method that reads better also looks a bit less like the painting, and FTR fades the style a little too.</p>
@@ -421,5 +493,7 @@
 
 <div class="lightbox" id="lightbox" hidden><img alt=""><button aria-label="Close">×</button></div>
 <script src="app.js"></script>
+<script src="assets/baselines/data.js"></script>
+<script src="baselines.js"></script>
 </body>
 </html>
