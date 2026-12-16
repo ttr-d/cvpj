@@ -15,6 +15,7 @@
 <header class="top">
   <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"></span>Group 47</a>
   <nav aria-label="Sections">
+    <a href="#intro">Intro</a>
     <a href="#problem">Problem</a>
     <a href="#baselines">Baselines</a>
     <a href="#method">Method</a>
@@ -23,6 +24,7 @@
     <a href="#gallery">Gallery</a>
     <a href="#phone">iPhone</a>
     <a href="#limits">Limits</a>
+    <a href="#conclusion">Conclusion</a>
     <a href="#refs">References</a>
   </nav>
 </header>
@@ -51,6 +53,29 @@
       <div class="stat"><b data-count="0.883" data-from="0.485">0.883</b><span>text readability<br><small>from 0.485 for plain style transfer</small></span></div>
       <div class="stat"><b data-count="8.1" data-from="14.7">8.1</b><span>frame-to-frame error<br><small>from 14.7 without stabilisation</small></span></div>
       <div class="stat"><b>15–16</b><span>fps on the phone<br><small>full pipeline, live camera</small></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ INTRODUCTION ============ -->
+<section id="intro" class="wrap">
+  <p class="eyebrow">Introduction</p>
+  <h2>A live painting of the street that you can still read</h2>
+  <p class="lead">Style transfer repaints a photo in the brushwork of a painting. We wanted to do it to live street video on a phone, so the street looks like The Great Wave or The Starry Night while every shop sign, menu and price stays readable.</p>
+  <div class="two">
+    <div>
+      <h3>Why it is hard</h3>
+      <p>Style transfer paints over the thin strokes of letters, so signs turn into texture, and it paints each frame on its own, so the video shimmers (<a href="#problem">01</a>). It also has to keep up with a live camera on a phone, which rules out the large models that keep text best (<a href="#baselines">02</a>).</p>
+      <p>So we start from a small, fast style network, AesFA, and repair what it loses in three places: inside the network, after it, and across frames.</p>
+    </div>
+    <div>
+      <h3>What we did</h3>
+      <ul class="ticks">
+        <li><a href="#baselines">02 · Baselines</a>. We tested 14 public style-transfer models on street signs. The fast ones erase the text; the ones that keep it barely restyle or take seconds per frame.</li>
+        <li><a href="#method">03 · Method</a>. A high-frequency skip inside AesFA, OCR-gated text restoration after it, and a stabilising network (FTR) across frames.</li>
+        <li><a href="#text">04–06 · Results</a>. On 36 street videos, readability rises from 0.485 to 0.883 (the original video reads 0.916), and FTR cuts frame-to-frame error from 14.7 to 8.1.</li>
+        <li><a href="#phone">07 · iPhone</a>. AesFA, text restoration and FTR run live together at 15–16 fps.</li>
+      </ul>
     </div>
   </div>
 </section>
@@ -478,6 +503,23 @@
       </ul>
       <p>Next, we would like to make the real-text skip fast enough at 720×960 to run live, so small text could be read without OCR. We would also retrain FTR with a stronger perceptual loss so it keeps more of the style.</p>
     </div>
+  </div>
+</section>
+
+<!-- ============ CONCLUSION ============ -->
+<section id="conclusion" class="wrap">
+  <p class="eyebrow">Conclusion</p>
+  <h2>Live, readable and steady</h2>
+  <p class="lead">Existing models made us choose between a fast painting and readable text. We kept a fast network and repaired what it loses, inside it, after it and across frames, so the painted street stays live, readable and steady.</p>
+  <div class="prose">
+    <ul class="ticks">
+      <li><b>The two text fixes add up.</b> Text restoration alone reads 0.812 and the synthetic-text skip alone 0.781. Together they reach 0.863, and 0.883 with the real-text skip, close to the original video's 0.916.</li>
+      <li><b>Steadier video keeps the text.</b> FTR cuts frame-to-frame error from 14.7 to 8.1, and readability stays the same (0.812 → 0.822).</li>
+      <li><b>It runs live.</b> On the iPhone, AesFA, text restoration and FTR run together at 15–16 fps, with LiDAR keeping each text box on its sign between OCR runs.</li>
+      <li><b>Readability costs some style.</b> The real-text skip reads best, but outside the text it changes the frame about twice as much as the synthetic-text skip (10.7 against 5.1), and FTR fades the colour slightly.</li>
+      <li><b>Choose by the score you care about.</b> When we fine-tuned the skip, readability peaked after about one pass over the data while the training loss kept improving, so we picked the checkpoint by OCR score.</li>
+    </ul>
+    <p>What is left is small text on busy paintings, and a real-text skip fast enough to run live at 720×960, so the phone could read small text without OCR (<a href="#limits">08</a>).</p>
   </div>
 </section>
 

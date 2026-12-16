@@ -42,6 +42,7 @@ p{margin:0 0 1em}
 .top nav a{font:600 14.5px "Nunito Sans",sans-serif;color:var(--muted);text-decoration:none;padding:6px 12px;border-radius:99px;transition:background .25s,color .25s}
 .top nav a:hover{color:var(--ink);background:rgba(94,96,121,.08)}
 .top nav a.on{color:var(--paper);background:var(--slate)}
+@media (max-width:1080px){.top{gap:12px}.top nav{gap:2px}.top nav a{padding:6px 7px;font-size:13.5px}}
 
 /* ---------- hero ---------- */
 .hero{max-width:1180px;margin:0 auto;padding:60px 28px 90px;display:grid;grid-template-columns:minmax(260px,400px) 1fr;gap:72px;align-items:center;min-height:calc(100vh - 60px)}
