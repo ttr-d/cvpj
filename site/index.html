@@ -160,6 +160,7 @@
       <p><a href="https://arxiv.org/abs/2312.05928">AesFA</a> is a lightweight feed-forward style-transfer network: one pass per frame, fast enough for a phone GPU. It squeezes the image through a low-resolution bottleneck, and that is exactly where small letters disappear.</p>
       <p>We added two small <b>skip connections</b> that carry high-frequency features from the encoder straight to the decoder, at full and half resolution, around the bottleneck. Each skip first re-colours its features to the painting's statistics (AdaIN), so the strokes come back in the painting's palette. The last layer of each skip starts at zero, so before training the model is exactly AesFA. AesFA stays frozen; only the skips and small LoRA adapters train (245k parameters).</p>
       <p>Trained on street crops with real text, the skip alone raises readability from <b>0.485</b> to <b>0.858</b>, with no text detector at run time.</p>
+      <p>Why a skip, when text restoration (stage 2) already puts fine detail back? Text restoration patches the strokes after AesFA has painted over them, only inside the boxes OCR finds, and only in lightness. The skip stops the strokes being lost in the first place, inside the network, over the whole frame, with no detector. The two add up: text restoration alone reads <b>0.812</b>, the synthetic-text skip alone <b>0.781</b>, and both together <b>0.863</b>.</p>
     </div>
     <figure class="zoomable"><img src="assets/img/skip_arch.jpg" alt="Diagram: AesFA encoder and decoder with two orange skip connections around the bottleneck, LoRA adapters in the decoder, and the skip block detail" loading="lazy"><figcaption><span>AesFA with high-frequency skips</span><span>click to enlarge</span></figcaption></figure>
   </div>
@@ -171,6 +172,7 @@
       <p class="eq">L = G<sub>σ</sub>(L<sub>style</sub>) + k · (L<sub>orig</sub> − G<sub>σ</sub>(L<sub>orig</sub>))</p>
       <p>L is lightness in Lab, G<sub>σ</sub> a Gaussian blur. The first term is the painting with its detail removed; the second is the photo's detail with its colour removed. Colour channels stay the painting's.</p>
       <p>A <b>gate</b> decides where to repair: OCR reads each sign in both the original and the stylised frame, and only signs that the style made unreadable are restored. Signs that already read well keep the pure painting.</p>
+      <p>In the full pipeline, restoration runs on the skip's output from stage 1: with cleaner strokes to start from, readability rises from <b>0.781</b> to <b>0.863</b> with the synthetic skip, or from <b>0.858</b> to <b>0.883</b> with the real-text skip.</p>
     </div>
     <ol class="steps6">
       <li><img src="assets/img/m2_1.jpg" alt="Original frame with OCR boxes around each text line" loading="lazy"><span><i>1</i>OCR finds text</span></li>
@@ -259,6 +261,7 @@
         <p class="cap"><span>Synthetic vs real-text skip</span><span>with text restoration</span></p>
       </div>
     </div>
+    <p>We fine-tune the skip briefly on real street text; readability peaks after about one pass over the data and falls with longer training, even as the training loss keeps improving, so we choose the checkpoint by OCR score.</p>
   </div>
 </section>
 
@@ -297,6 +300,7 @@
     <div>
       <p>The same measurement on every clip and painting. The error counts how much each pixel changes between frames <b>beyond</b> what the camera motion explains, so the original video is the floor.</p>
       <p class="fine">Readability stays the same (0.812 → 0.822): text restoration runs first, and FTR does not wash it out.</p>
+      <p class="fine">FTR keeps the skip's gain too. On four test clips, skip + text restoration + FTR reads 0.82, 0.79, 0.85 and 0.95, against 0.71, 0.72, 0.73 and 0.85 without the skip, and FTR cuts text flicker by 15–24% in both. Its low-resolution correction leaves the skip's sharp strokes intact but washes the colour out slightly (5–11% less saturation). The first video in the <a href="#gallery">gallery</a> shows these clips.</p>
     </div>
     <div>
       <div id="flickerChart" class="bars compact" role="img" aria-label="Bar chart of frame-to-frame error"></div>
